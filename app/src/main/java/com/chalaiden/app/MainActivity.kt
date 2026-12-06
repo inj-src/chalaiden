@@ -93,6 +93,7 @@ import com.chalaiden.app.ussd.FlowKind
 import com.chalaiden.app.ussd.Flows
 import com.chalaiden.app.ussd.Operator
 import com.chalaiden.app.ussd.Provider
+import com.chalaiden.app.ussd.Sim
 import com.chalaiden.app.ussd.GUIDED_MODE
 import com.chalaiden.app.ussd.Method
 import com.chalaiden.app.ussd.Outcome
@@ -462,11 +463,12 @@ class MainActivity : FragmentActivity() {
         runCatching { getSystemService(android.view.inputmethod.InputMethodManager::class.java).enabledInputMethodList.isEmpty() }
             .getOrDefault(false)
 
-    private fun simId(provider: Provider = selectedProvider): Int? {
-        val sims = Dialer.sims(this)
-        return prefs.simSubscriptionId(provider)?.takeIf { id -> sims.any { it.subscriptionId == id } }
+    private fun simId(provider: Provider = selectedProvider): Int? = simIdIn(Dialer.sims(this), provider)
+
+    /** The service's saved SIM if it's still in the phone, or the only SIM. */
+    private fun simIdIn(sims: List<Sim>, provider: Provider): Int? =
+        prefs.simSubscriptionId(provider)?.takeIf { id -> sims.any { it.subscriptionId == id } }
             ?: sims.singleOrNull()?.subscriptionId
-    }
 
     private fun start(flow: UssdFlow) {
         // The flow's own provider: Home may have moved on, and each has its own SIM.
@@ -749,12 +751,14 @@ class MainActivity : FragmentActivity() {
               var sheetGone by remember { mutableStateOf(false) }
               var offering by remember { mutableStateOf(false) } // One Tap's offer, below
               var offered by remember { mutableStateOf(false) } // the update sheet waits for another time: one sheet a visit
-              val updateUp = release != null && fake == null && !sheetGone && !offering && !offered && !Updates.snoozed(this)
+              // Home's service-and-SIM drawer: no other sheet comes up over it.
+              var choosing by remember { mutableStateOf(false) }
+              val updateUp = release != null && fake == null && !sheetGone && !offering && !offered && !choosing && !Updates.snoozed(this)
               if (updateUp) UpdateSheet(release!!) { Updates.snooze(this); sheetGone = true }
               // One Tap is offered once, on the second open, where it can work. Decided once and held: the
               // preference only says whether to open it, so a later recomposition can't take it away. Not
               // while the update check runs, and not straight after the update sheet.
-              val canOffer = stack.lastOrNull() == Screen.Home && !updateUp && !sheetGone && fake == null && update !is Updates.State.Checking &&
+              val canOffer = stack.lastOrNull() == Screen.Home && !updateUp && !sheetGone && !choosing && fake == null && update !is Updates.State.Checking &&
                   setupTick.let { offerOneTap() }
               LaunchedEffect(canOffer) {
                   if (canOffer && !offering) { offering = true; offered = true; prefs.oneTapOffered = true }
@@ -775,11 +779,15 @@ class MainActivity : FragmentActivity() {
                       Toast.makeText(this, "You can turn on One Tap any time from the top-right menu.", Toast.LENGTH_LONG).show()
                   },
               )
+              // Read once per check (each resume, each change), not on every recomposition: each read asks the phone.
+              val sims = remember(setupTick, fake) { fake?.sims ?: Dialer.sims(this) }
               HomeScreen(
                 provider = selectedProvider,
                 onSelectProvider = { selectedProvider = it; prefs.provider = it; setupTick++ },
-                sims = fake?.sims ?: Dialer.sims(this),
-                simId = if (fake != null) fake.simId else setupTick.let { simId(selectedProvider) }, // re-read after a SIM change
+                sims = sims,
+                simIdFor = { p -> if (fake != null) fake.simId else simIdIn(sims, p) },
+                choosing = choosing && stack.lastOrNull() == Screen.Home,
+                onChoosing = { choosing = it },
                 onSelectSim = { prefs.setSimSubscriptionId(selectedProvider, it); setupTick++ },
                 setupDone = fake?.setupDone ?: setupTick.let { ready() }, // re-read once a slow root check ends
                 keyboardOff = fake?.keyboardOff ?: setupTick.let { keyboardOff() },
@@ -802,7 +810,7 @@ class MainActivity : FragmentActivity() {
                 onDesign = { prefs.homeDesign = it },
                 // Not under a sheet (the One Tap offer can come up on the same open), nor behind another screen.
                 hintDesign = fake == null && prefs.opens >= 3 && !prefs.designHinted && stack.lastOrNull() == Screen.Home &&
-                    !updateUp && !offering && !sharing,
+                    !updateUp && !offering && !sharing && !choosing,
                 onHinted = { prefs.designHinted = true },
               )
             }
@@ -909,7 +917,9 @@ class MainActivity : FragmentActivity() {
             is Screen.Setup -> SetupScreen(
                 prefs = prefs,
                 fromStart = screen.fromStart,
-                needNagad = screen.then?.provider == Provider.Nagad,
+                service = screen.then?.provider ?: selectedProvider,
+                serviceFixed = screen.then != null,
+                onService = { selectedProvider = it; prefs.provider = it },
                 rootOk = rootOk,
                 shizukuOk = shizukuOk,
                 a11yOk = a11yOk,
