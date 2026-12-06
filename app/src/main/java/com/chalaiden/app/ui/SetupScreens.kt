@@ -403,18 +403,17 @@ private fun SimStep(
     }
     // One service at a time: pick bKash or Nagad, then the one SIM it's on.
     val simIdOf = { p: Provider -> if (p == Provider.Bkash) bkashSimId else nagadSimId }
-    if (onService != null) Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Provider.entries.forEach { p ->
-            val sim = sims.firstOrNull { it.subscriptionId == simIdOf(p) }
-            ServiceTile(
-                p,
-                detail = if (sim != null) "SIM ${sim.slot + 1}" else "No SIM yet",
-                selected = p == service,
-                modifier = Modifier.weight(1f),
-            ) { onService(p) }
+    // Always one picked: Home's service, or the payment's.
+    if (onService != null) {
+        Text("Service", style = Type.button, color = t.ink)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Provider.entries.forEach { p ->
+                ServiceTile(p, selected = p == service, Modifier.weight(1f)) { onService(p) }
+            }
         }
+        Spacer(Modifier.height(24.dp))
     }
-    if (onService != null) Spacer(Modifier.height(24.dp))
     Text("SIM for ${service.label}", style = Type.button, color = t.ink)
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -426,24 +425,24 @@ private fun SimStep(
     }
 }
 
-/** A service as a card: its mark, name and the SIM it's on, ringed when it's the one being set. */
+/** A service as a card, the same shape as [SimTile]: its mark and name, ticked when selected. */
 @Composable
-private fun ServiceTile(provider: Provider, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ServiceTile(provider: Provider, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = tokens
     val shape = RoundedCornerShape(20.dp)
-    Row(
+    Column(
         modifier.clip(shape).background(t.surface)
             .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(14.dp),
     ) {
-        ProviderAvatar(provider, 36.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(provider.label, style = Type.button, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = Type.label, color = t.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            ProviderAvatar(provider, 28.dp)
+            Spacer(Modifier.weight(1f))
+            Radio(selected)
         }
+        Spacer(Modifier.height(14.dp))
+        Text(provider.label, style = Type.title, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
