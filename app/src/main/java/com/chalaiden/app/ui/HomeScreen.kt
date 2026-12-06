@@ -38,13 +38,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
 import android.provider.Settings
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,7 +82,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.runtime.setValue
@@ -105,11 +98,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import com.chalaiden.app.R
 import com.chalaiden.app.ui.components.AppIcons
-import com.chalaiden.app.ui.components.SimMark
 import com.chalaiden.app.ui.components.ActionTile
 import com.chalaiden.app.ui.components.ActionSquare
 import com.chalaiden.app.ui.theme.Type
@@ -122,9 +112,11 @@ fun HomeScreen(
     provider: Provider = Provider.Bkash,
     onSelectProvider: (Provider) -> Unit = {},
     sims: List<Sim>,
-    simId: Int?,
-    /** The SIM each service is dialled on, for the drawer; by default only [provider]'s is known. */
-    simIdFor: (Provider) -> Int? = { if (it == provider) simId else null },
+    /** The SIM each service is dialled on, or null while none is chosen. */
+    simIdFor: (Provider) -> Int?,
+    /** The service-and-SIM drawer is open. Held by the caller, which keeps its other sheets away meanwhile. */
+    choosing: Boolean = false,
+    onChoosing: (Boolean) -> Unit = {},
     onSelectSim: (Int) -> Unit,
     setupDone: Boolean,
     onPay: () -> Unit,
@@ -219,11 +211,10 @@ fun HomeScreen(
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(12.dp))
                 // Which service and which SIM, in one pill; the drawer behind it changes either.
-                var choosing by remember { mutableStateOf(false) }
                 val simOf = { p: Provider -> simIdFor(p)?.let { id -> sims.firstOrNull { it.subscriptionId == id } } }
-                AccountPill(provider, sims, simOf(provider)) { choosing = true }
+                AccountPill(provider, sims, simOf(provider)) { onChoosing(true) }
                 if (choosing) {
-                    AccountSheet(provider, sims, simOf, onProvider = onSelectProvider, onSim = onSelectSim, onDismiss = { choosing = false })
+                    AccountSheet(provider, sims, simOf, onProvider = onSelectProvider, onSim = onSelectSim, onDismiss = { onChoosing(false) })
                 }
                 Spacer(Modifier.height(16.dp))
                 // The two used most as large blocks, right under the brand. Pay opens the scanner, which can switch to typing the number.

@@ -74,6 +74,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,7 +120,7 @@ fun SetupScreen(
     service: Provider = Provider.Bkash,
     /** A payment is waiting on this service, so it can't be switched here. */
     serviceFixed: Boolean = false,
-    /** Another service picked here: it becomes Home's, the default people pay from. */
+    /** The service picked here, on Continue: it becomes Home's, the default people pay from. */
     onService: (Provider) -> Unit = {},
     rootOk: Boolean,
     shizukuOk: Boolean,
@@ -159,8 +161,10 @@ fun SetupScreen(
         if (nagadSimId == null) { nagadSimId = only; prefs.setSimSubscriptionId(Provider.Nagad, only) }
     }
     // Setup picks a default: one service and its SIM. The other can be set any time from Home's drawer.
-    var chosen by rememberSaveable { mutableStateOf(service) }
-    val simsReady = sims.size <= 1 || (if (chosen == Provider.Bkash) bkashSimId else nagadSimId) != null
+    // Held here until Continue, so looking at the other service and backing out leaves Home as it was.
+    var chosen by remember(service) { mutableStateOf(service) }
+    // No SIM is never ready: Setup must stay on the SIM step and say so.
+    val simsReady = sims.isNotEmpty() && (sims.size == 1 || (if (chosen == Provider.Bkash) bkashSimId else nagadSimId) != null)
     val canFloat = remember(tick) { Settings.canDrawOverlays(context) }
     val keyboardOn = remember(tick) { ChalaidenKeyboard.isEnabled(context) }
     // Android stops showing its prompt after the second "Don't allow"; then only Settings can grant it.
@@ -207,7 +211,7 @@ fun SetupScreen(
                         onPickBkash = { bkashSimId = it; prefs.setSimSubscriptionId(Provider.Bkash, it) },
                         onPickNagad = { nagadSimId = it; prefs.setSimSubscriptionId(Provider.Nagad, it) },
                         service = chosen,
-                        onService = if (serviceFixed) null else { p -> chosen = p; onService(p) },
+                        onService = if (serviceFixed) null else { p -> chosen = p },
                     )
                     else -> Crossfade(advanced, label = "way") { more ->
                         Column {
@@ -255,7 +259,10 @@ fun SetupScreen(
                 }
                 else -> "Allow phone access" to { ask.launch(Dialer.permissions) }
             }
-            SIM -> primary = "Continue" to { go(WAY) }
+            SIM -> primary = "Continue" to {
+                if (!serviceFixed && sims.size > 1) onService(chosen)
+                go(WAY)
+            }
             else -> when (if (advanced) choice else Method.Accessibility) {
                 Method.Shizuku -> {
                     primary = when {
@@ -388,6 +395,8 @@ private fun SimStep(
         !phoneOk -> StepHeading("Which SIMs do you use?", "Allow phone access first, so Chalaiden can see your SIMs.")
         sims.isEmpty() -> StepHeading("Which SIMs do you use?", "No SIM found. Insert your SIM card.", bodyColor = t.error)
         sims.size == 1 -> StepHeading("Your SIM", "Your phone has one SIM, so Chalaiden dials *247# and *167# on it.")
+        // A payment waiting on one service: only its SIM is asked for.
+        onService == null -> StepHeading("Pick your ${service.label} SIM", "Choose which SIM has ${service.label}. You can change it any time on the home screen.")
         else -> StepHeading("Pick your SIM", "Pick the service you use most, then the SIM it's on. You can change both any time on the home screen.")
     }
     if (sims.size <= 1) {
@@ -405,7 +414,7 @@ private fun SimStep(
     val simIdOf = { p: Provider -> if (p == Provider.Bkash) bkashSimId else nagadSimId }
     // Always one picked: Home's service, or the payment's.
     if (onService != null) {
-        Text("Service", style = Type.button, color = t.ink)
+        Text("Service", style = Type.button, color = t.ink, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Provider.entries.forEach { p ->
@@ -414,7 +423,7 @@ private fun SimStep(
         }
         Spacer(Modifier.height(24.dp))
     }
-    Text("SIM for ${service.label}", style = Type.button, color = t.ink)
+    Text("SIM for ${service.label}", style = Type.button, color = t.ink, modifier = Modifier.semantics { heading() })
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         sims.forEach { sim ->

@@ -42,6 +42,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,8 +71,8 @@ internal fun AccountPill(provider: Provider, sims: List<Sim>, sim: Sim?, onClick
     }
     Row(
         // At least 56dp, and taller when the text is: a fixed height would cut large text off.
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(50)).background(t.surface)
-            .clickable(role = Role.Button, onClickLabel = "Change service or SIM", onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(t.surface)
+            .clickable(role = Role.Button, onClickLabel = if (sims.size > 1) "Change service or SIM" else "Change service", onClick = onClick)
             .padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -82,7 +84,8 @@ internal fun AccountPill(provider: Provider, sims: List<Sim>, sim: Sim?, onClick
             label = "account",
             modifier = Modifier.weight(1f),
         ) { text ->
-            Text(text, style = Type.button, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Two lines at large text, so "Choose a SIM" isn't cut off.
+            Text(text, style = Type.button, color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Icon(AppIcons.ChevronDown, contentDescription = null, tint = t.inkSoft, modifier = Modifier.size(20.dp))
@@ -153,7 +156,7 @@ internal fun AccountSheet(
             // Scrolls at large font sizes, so every row can be reached.
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 12.dp),
         ) {
-            Text("Pay from", style = Type.display.copy(fontSize = 26.sp, lineHeight = 31.sp), color = t.ink)
+            Text("Pay from", style = Type.display.copy(fontSize = 26.sp, lineHeight = 31.sp), color = t.ink, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Provider.entries.forEach { p ->
@@ -169,7 +172,7 @@ internal fun AccountSheet(
             // One SIM needs no choosing.
             if (sims.size > 1) {
                 Spacer(Modifier.height(24.dp))
-                Text("SIM for ${provider.label}", style = Type.label, color = t.inkSoft)
+                Text("SIM for ${provider.label}", style = Type.label, color = t.inkSoft, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(8.dp))
                 val current = simFor(provider)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
