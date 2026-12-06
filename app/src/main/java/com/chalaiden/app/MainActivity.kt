@@ -910,7 +910,9 @@ class MainActivity : FragmentActivity() {
             is Screen.Setup -> SetupScreen(
                 prefs = prefs,
                 fromStart = screen.fromStart,
-                needNagad = screen.then?.provider == Provider.Nagad,
+                service = screen.then?.provider ?: selectedProvider,
+                serviceFixed = screen.then != null,
+                onService = { selectedProvider = it; prefs.provider = it },
                 rootOk = rootOk,
                 shizukuOk = shizukuOk,
                 a11yOk = a11yOk,

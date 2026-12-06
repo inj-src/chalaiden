@@ -114,8 +114,12 @@ fun SetupScreen(
     prefs: Prefs,
     /** Opened from the menu: the steps from the first, even when they're all done. */
     fromStart: Boolean = false,
-    /** Opened for a Nagad payment: on a two-SIM phone, its SIM must be picked. Otherwise Nagad's is optional. */
-    needNagad: Boolean = false,
+    /** The service being set up: the payment waiting, or Home's. Its SIM must be picked on a two-SIM phone. */
+    service: Provider = Provider.Bkash,
+    /** A payment is waiting on this service, so it can't be switched here. */
+    serviceFixed: Boolean = false,
+    /** Another service picked here: it becomes Home's, the default people pay from. */
+    onService: (Provider) -> Unit = {},
     rootOk: Boolean,
     shizukuOk: Boolean,
     /** Chalaiden's accessibility service is on (the Accessibility method). */
@@ -154,8 +158,9 @@ fun SetupScreen(
         if (bkashSimId == null) { bkashSimId = only; prefs.setSimSubscriptionId(Provider.Bkash, only) }
         if (nagadSimId == null) { nagadSimId = only; prefs.setSimSubscriptionId(Provider.Nagad, only) }
     }
-    // Many users have only bKash: Nagad's SIM is asked for only when Nagad is about to be used.
-    val simsReady = bkashSimId != null && (sims.size <= 1 || nagadSimId != null || !needNagad)
+    // Setup picks a default: one service and its SIM. The other can be set any time from Home's drawer.
+    var chosen by rememberSaveable { mutableStateOf(service) }
+    val simsReady = sims.size <= 1 || (if (chosen == Provider.Bkash) bkashSimId else nagadSimId) != null
     val canFloat = remember(tick) { Settings.canDrawOverlays(context) }
     val keyboardOn = remember(tick) { ChalaidenKeyboard.isEnabled(context) }
     // Android stops showing its prompt after the second "Don't allow"; then only Settings can grant it.
@@ -201,6 +206,8 @@ fun SetupScreen(
                         nagadSimId = nagadSimId,
                         onPickBkash = { bkashSimId = it; prefs.setSimSubscriptionId(Provider.Bkash, it) },
                         onPickNagad = { nagadSimId = it; prefs.setSimSubscriptionId(Provider.Nagad, it) },
+                        service = chosen,
+                        onService = if (serviceFixed) null else { p -> chosen = p; onService(p) },
                     )
                     else -> Crossfade(advanced, label = "way") { more ->
                         Column {
@@ -371,18 +378,22 @@ private fun SimStep(
     nagadSimId: Int?,
     onPickBkash: (Int) -> Unit,
     onPickNagad: (Int) -> Unit,
+    /** The service whose SIM is being picked. */
+    service: Provider,
+    /** Switches the service; null when a payment waiting on it fixes it. */
+    onService: ((Provider) -> Unit)?,
 ) {
     val t = tokens
     when {
         !phoneOk -> StepHeading("Which SIMs do you use?", "Allow phone access first, so Chalaiden can see your SIMs.")
         sims.isEmpty() -> StepHeading("Which SIMs do you use?", "No SIM found. Insert your SIM card.", bodyColor = t.error)
         sims.size == 1 -> StepHeading("Your SIM", "Your phone has one SIM, so Chalaiden dials *247# and *167# on it.")
-        else -> StepHeading("Pick your SIMs", "Choose which SIM has bKash, and which has Nagad if you use it. You can change them any time on the home screen.")
+        else -> StepHeading("Pick your SIM", "Pick the service you use most, then the SIM it's on. You can change both any time on the home screen.")
     }
     if (sims.size <= 1) {
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             sims.forEach { sim ->
-                SimTile(sim, sim.subscriptionId == bkashSimId, compact = false, Modifier.weight(1f)) {
+                SimTile(sim, sim.subscriptionId == bkashSimId, compact = false, Modifier.weight(1f), services = Provider.entries) {
                     onPickBkash(sim.subscriptionId)
                     onPickNagad(sim.subscriptionId)
                 }
@@ -390,30 +401,68 @@ private fun SimStep(
         }
         return
     }
-    Text("bKash (*247#)", style = Type.button, color = t.ink)
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        sims.forEach { sim ->
-            SimTile(sim, sim.subscriptionId == bkashSimId, compact = true, Modifier.weight(1f)) {
-                onPickBkash(sim.subscriptionId)
-            }
+    // One service at a time: pick bKash or Nagad, then the one SIM it's on.
+    val simIdOf = { p: Provider -> if (p == Provider.Bkash) bkashSimId else nagadSimId }
+    if (onService != null) Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Provider.entries.forEach { p ->
+            val sim = sims.firstOrNull { it.subscriptionId == simIdOf(p) }
+            ServiceTile(
+                p,
+                detail = if (sim != null) "SIM ${sim.slot + 1}" else p.code,
+                selected = p == service,
+                modifier = Modifier.weight(1f),
+            ) { onService(p) }
         }
     }
-    Spacer(Modifier.height(20.dp))
-    Text(if (nagadSimId == null) "Nagad (*167#), if you use it" else "Nagad (*167#)", style = Type.button, color = t.ink)
+    if (onService != null) Spacer(Modifier.height(24.dp))
+    Text("SIM for ${service.label} (${service.code})", style = Type.button, color = t.ink)
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         sims.forEach { sim ->
-            SimTile(sim, sim.subscriptionId == nagadSimId, compact = true, Modifier.weight(1f)) {
-                onPickNagad(sim.subscriptionId)
+            SimTile(
+                sim, sim.subscriptionId == simIdOf(service), compact = true, Modifier.weight(1f),
+                services = Provider.entries.filter { simIdOf(it) == sim.subscriptionId },
+            ) {
+                if (service == Provider.Bkash) onPickBkash(sim.subscriptionId) else onPickNagad(sim.subscriptionId)
             }
         }
     }
 }
 
-/** A SIM as a card: its slot and network, ticked when selected for the account. */
+/** A service as a card: its mark, name and the SIM it's on, ringed when it's the one being set. */
 @Composable
-private fun SimTile(sim: Sim, selected: Boolean, compact: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ServiceTile(provider: Provider, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val t = tokens
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier.clip(shape).background(t.surface)
+            .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProviderAvatar(provider, 36.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(provider.label, style = Type.button, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = Type.label, color = t.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * A SIM as a card: its slot and network, ticked when selected, with the marks of the services dialled on it
+ * so both picks show at once.
+ */
+@Composable
+private fun SimTile(
+    sim: Sim,
+    selected: Boolean,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+    services: List<Provider> = emptyList(),
+    onClick: () -> Unit,
+) {
     val t = tokens
     val shape = RoundedCornerShape(20.dp)
     Column(
@@ -425,6 +474,9 @@ private fun SimTile(sim: Sim, selected: Boolean, compact: Boolean = false, modif
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             SimMark(sim, fallbackTint = if (selected) t.ink else t.inkSoft, modifier = Modifier.size(if (compact) 28.dp else 36.dp))
             Spacer(Modifier.weight(1f))
+            services.forEach { p ->
+                ProviderAvatar(p, 22.dp, Modifier.padding(end = 6.dp))
+            }
             Radio(selected)
         }
         Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
