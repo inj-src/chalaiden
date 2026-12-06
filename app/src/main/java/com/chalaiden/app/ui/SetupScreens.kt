@@ -393,7 +393,7 @@ private fun SimStep(
     if (sims.size <= 1) {
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             sims.forEach { sim ->
-                SimTile(sim, sim.subscriptionId == bkashSimId, compact = false, Modifier.weight(1f), services = Provider.entries) {
+                SimTile(sim, sim.subscriptionId == bkashSimId, compact = false, Modifier.weight(1f)) {
                     onPickBkash(sim.subscriptionId)
                     onPickNagad(sim.subscriptionId)
                 }
@@ -419,10 +419,7 @@ private fun SimStep(
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         sims.forEach { sim ->
-            SimTile(
-                sim, sim.subscriptionId == simIdOf(service), compact = true, Modifier.weight(1f),
-                services = Provider.entries.filter { simIdOf(it) == sim.subscriptionId },
-            ) {
+            SimTile(sim, sim.subscriptionId == simIdOf(service), compact = true, Modifier.weight(1f)) {
                 if (service == Provider.Bkash) onPickBkash(sim.subscriptionId) else onPickNagad(sim.subscriptionId)
             }
         }
@@ -450,17 +447,13 @@ private fun ServiceTile(provider: Provider, detail: String, selected: Boolean, m
     }
 }
 
-/**
- * A SIM as a card: its slot and network, ticked when selected, with the marks of the services dialled on it
- * so both picks show at once.
- */
+/** A SIM as a card: its slot and network, ticked when selected. */
 @Composable
 private fun SimTile(
     sim: Sim,
     selected: Boolean,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
-    services: List<Provider> = emptyList(),
     onClick: () -> Unit,
 ) {
     val t = tokens
@@ -474,9 +467,6 @@ private fun SimTile(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             SimMark(sim, fallbackTint = if (selected) t.ink else t.inkSoft, modifier = Modifier.size(if (compact) 28.dp else 36.dp))
             Spacer(Modifier.weight(1f))
-            services.forEach { p ->
-                ProviderAvatar(p, 22.dp, Modifier.padding(end = 6.dp))
-            }
             Radio(selected)
         }
         Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
