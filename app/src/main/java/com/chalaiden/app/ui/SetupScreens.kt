@@ -408,14 +408,14 @@ private fun SimStep(
             val sim = sims.firstOrNull { it.subscriptionId == simIdOf(p) }
             ServiceTile(
                 p,
-                detail = if (sim != null) "SIM ${sim.slot + 1}" else p.code,
+                detail = if (sim != null) "SIM ${sim.slot + 1}" else "No SIM yet",
                 selected = p == service,
                 modifier = Modifier.weight(1f),
             ) { onService(p) }
         }
     }
     if (onService != null) Spacer(Modifier.height(24.dp))
-    Text("SIM for ${service.label} (${service.code})", style = Type.button, color = t.ink)
+    Text("SIM for ${service.label}", style = Type.button, color = t.ink)
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         sims.forEach { sim ->

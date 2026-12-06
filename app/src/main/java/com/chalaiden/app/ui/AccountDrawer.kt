@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,25 +34,25 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.chalaiden.app.R
 import com.chalaiden.app.ui.components.AppIcons
 import com.chalaiden.app.ui.components.SimMark
 import com.chalaiden.app.ui.theme.Type
 import com.chalaiden.app.ui.theme.tokens
 import com.chalaiden.app.ussd.Provider
 import com.chalaiden.app.ussd.Sim
-import kotlinx.coroutines.launch
 
 /**
  * Home's one control for where money moves from: the service and the SIM it's dialled on. The service's mark
@@ -102,22 +103,17 @@ private fun Stacked(provider: Provider, sim: Sim?, showSim: Boolean, size: Dp = 
     }
 }
 
-/**
- * The service as a disc in its brand colour with its initial. Not the services' own logos: those are theirs
- * to license, so the app's marks only point at them.
- */
+/** The service's own mark, in a disc. */
 @Composable
 internal fun ProviderAvatar(provider: Provider, size: Dp, modifier: Modifier = Modifier) {
-    val (bg, letter) = when (provider) {
-        Provider.Bkash -> BkashPink to "b"
-        Provider.Nagad -> NagadOrange to "N"
+    val logo = when (provider) {
+        Provider.Bkash -> R.drawable.provider_bkash
+        Provider.Nagad -> R.drawable.provider_nagad
     }
-    Box(modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Text(
-            letter, color = Color.White, maxLines = 1,
-            style = Type.button.copy(fontSize = (size.value * 0.5f).sp, lineHeight = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold),
-        )
-    }
+    Image(
+        painterResource(logo), contentDescription = null, contentScale = ContentScale.Crop,
+        modifier = modifier.size(size).clip(CircleShape).background(Color.White),
+    )
 }
 
 /** The SIM's operator mark on a white disc (the marks are drawn for a light ground), or the SIM glyph. */
@@ -128,14 +124,11 @@ private fun SimAvatar(sim: Sim?, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-private val BkashPink = Color(0xFFE2136E)
-private val NagadOrange = Color(0xFFEE4023)
 private val SimGrey = Color(0xFF5C5C66)
 
 /**
  * The drawer behind [AccountPill]: the services, each with the SIM it's dialled on, then the SIMs for the
- * service picked. Choosing a service that already has its SIM closes it; one still needing a SIM keeps it open
- * on the SIMs. Choosing a SIM closes it.
+ * service picked. It stays open while people choose; they close it themselves.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,8 +143,6 @@ internal fun AccountSheet(
 ) {
     val t = tokens
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    fun close() { scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() } }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
@@ -168,14 +159,11 @@ internal fun AccountSheet(
                 Provider.entries.forEach { p ->
                     val sim = simFor(p)
                     val detail = when {
-                        sims.isEmpty() -> p.code
-                        sim == null -> "${p.code} · No SIM chosen"
-                        else -> "${p.code} · SIM ${sim.slot + 1}${carrierOf(sim)?.let { ", $it" }.orEmpty()}"
+                        sims.isEmpty() -> null
+                        sim == null -> "No SIM chosen"
+                        else -> "SIM ${sim.slot + 1}${carrierOf(sim)?.let { ", $it" }.orEmpty()}"
                     }
-                    ChoiceRow(p.label, detail, selected = p == provider, avatar = { ProviderAvatar(p, 40.dp) }) {
-                        onProvider(p)
-                        if (sims.size <= 1 || sim != null) close()
-                    }
+                    ChoiceRow(p.label, detail, selected = p == provider, avatar = { ProviderAvatar(p, 40.dp) }) { onProvider(p) }
                 }
             }
             // One SIM needs no choosing.
@@ -190,10 +178,7 @@ internal fun AccountSheet(
                             "SIM ${sim.slot + 1}", carrierOf(sim) ?: "Unknown network",
                             selected = sim.subscriptionId == current?.subscriptionId,
                             avatar = { SimAvatar(sim, 40.dp) },
-                        ) {
-                            onSim(sim.subscriptionId)
-                            close()
-                        }
+                        ) { onSim(sim.subscriptionId) }
                     }
                 }
             }
@@ -202,7 +187,7 @@ internal fun AccountSheet(
 }
 
 @Composable
-private fun ChoiceRow(title: String, detail: String, selected: Boolean, avatar: @Composable () -> Unit, onClick: () -> Unit) {
+private fun ChoiceRow(title: String, detail: String?, selected: Boolean, avatar: @Composable () -> Unit, onClick: () -> Unit) {
     val t = tokens
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -216,7 +201,7 @@ private fun ChoiceRow(title: String, detail: String, selected: Boolean, avatar: 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = Type.button, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = Type.label, color = t.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, style = Type.label, color = t.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (selected) {
             Spacer(Modifier.width(8.dp))
