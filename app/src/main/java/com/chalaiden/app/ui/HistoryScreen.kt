@@ -75,7 +75,7 @@ fun HistoryScreen(items: List<Transaction>, onOpen: (Transaction) -> Unit, onCle
                     Text("Nothing here yet", style = Type.display, color = t.ink)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Payments, money sent, cash outs and recharges you make with Chalaiden show up here once bKash confirms them.",
+                        "Payments, money sent, cash outs and recharges you make with Chalaiden show up here once bKash or Nagad confirms them.",
                         style = Type.body, color = t.inkSoft,
                     )
                 }
@@ -112,7 +112,7 @@ fun HistoryScreen(items: List<Transaction>, onOpen: (Transaction) -> Unit, onCle
     if (confirmClear) ChoiceSheet(
         art = null,
         title = "Clear history?",
-        body = "This removes the list from this phone. Your transactions aren't affected, and bKash keeps its own record of them.",
+        body = "This removes the list from this phone. Your transactions aren't affected, and bKash and Nagad keep their own records of them.",
         primary = "Clear" to { confirmClear = false; onClear() },
         secondary = "Keep" to { confirmClear = false },
         onDismiss = { confirmClear = false },
@@ -140,7 +140,7 @@ private fun TransactionRow(tx: Transaction, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(titleFor(tx), style = Type.body, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${titleFor(tx)} · ${tx.provider.label}", style = Type.body, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // The number alone on its line, so it never wraps at a normal text size; a recharge's operator under it.
             Text(number, style = Type.label, color = t.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
             tx.operator?.let { Text(it.label, style = Type.label, color = t.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }

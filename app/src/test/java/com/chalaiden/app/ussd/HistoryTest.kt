@@ -44,6 +44,16 @@ class HistoryTest {
         assertEquals(listOf(good), History.decode(json))
     }
 
+    @Test fun nagadRoundTripsAndLegacyDefaultsToBkash() {
+        val nagad = Transaction.of(
+            Flows.payment("01302277488", "250", "lunch", Provider.Nagad),
+            Outcome.Success("Payment successful. TxnID NAG12345", "NAG12345"), 3_000L,
+        )!!
+        assertEquals(Provider.Nagad, History.decode(History.encode(listOf(nagad))).single().provider)
+        val legacy = """[{"kind":"Payment","number":"01302277488","amount":"250","trxId":"BKH1","at":1000}]"""
+        assertEquals(Provider.Bkash, History.decode(legacy).single().provider)
+    }
+
     @Test fun dayLabels() {
         val now = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 3, 10, 0) }.timeInMillis
         fun at(y: Int, m: Int, d: Int, h: Int) = Calendar.getInstance().apply { set(y, m, d, h, 0) }.timeInMillis

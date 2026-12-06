@@ -35,6 +35,7 @@ import com.chalaiden.app.ui.components.PrimaryButton
 import com.chalaiden.app.ui.components.TextAction
 import com.chalaiden.app.ui.theme.Type
 import com.chalaiden.app.ui.theme.tokens
+import com.chalaiden.app.ussd.Provider
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -43,24 +44,33 @@ import kotlinx.coroutines.launch
  * [onSetUp] opens its screen; [onLater] ("Not now", a swipe, back) leaves it to the ⋮ menu.
  */
 @Composable
-fun OneTapOfferSheet(onSetUp: () -> Unit, onLater: () -> Unit) = ChoiceSheet(
+fun OneTapOfferSheet(
+    provider: Provider = Provider.Bkash,
+    onSetUp: () -> Unit,
+    onLater: () -> Unit,
+) = ChoiceSheet(
     art = { color -> FingerprintTrace(color, Modifier.height(56.dp)) },
     title = "Pay with your fingerprint",
-    body = "Save your bKash PIN once, then just use your fingerprint. You can still type your PIN any time.",
+    body = "Save your ${provider.label} PIN once, then just use your fingerprint. You can still type your PIN any time.",
     primary = "Set up One Tap" to onSetUp,
     secondary = "Not now" to onLater,
     onDismiss = onLater,
 )
 
 /**
- * Over the result, when bKash refused the PIN that One Tap sent. The user decides: save the right
+ * Over the result, when the provider refused the PIN that One Tap sent. The user decides: save the right
  * one, or remove it. Swiping it away keeps the saved PIN as it is.
  */
 @Composable
-fun WrongPinSheet(onChange: () -> Unit, onRemove: () -> Unit, onKeep: () -> Unit) = ChoiceSheet(
+fun WrongPinSheet(
+    provider: Provider = Provider.Bkash,
+    onChange: () -> Unit,
+    onRemove: () -> Unit,
+    onKeep: () -> Unit,
+) = ChoiceSheet(
     art = null,
     title = "Your saved PIN didn't work",
-    body = "bKash didn't accept the PIN saved in One Tap, so it will keep failing. Change it, or remove it and type your PIN.",
+    body = "${provider.label} didn't accept the PIN saved in One Tap, so it will keep failing. Change it, or remove it and type your PIN.",
     primary = "Change saved PIN" to onChange,
     secondary = "Remove it" to onRemove,
     onDismiss = onKeep,

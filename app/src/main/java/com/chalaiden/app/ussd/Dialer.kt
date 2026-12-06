@@ -94,11 +94,11 @@ object Dialer {
     }
 
     /**
-     * Dials `*247#` on the chosen SIM. Started as an activity from Chalaiden in the foreground:
-     * OxygenOS only shows the USSD dialog for a foreground launch.
+     * Dials [code] (e.g. `*247#` for bKash or `*167#` for Nagad) on the chosen SIM. Started as an activity
+     * from Chalaiden in the foreground: OxygenOS only shows the USSD dialog for a foreground launch.
      */
-    fun callIntent(context: Context, subscriptionId: Int?): Intent =
-        Intent(Intent.ACTION_CALL, Uri.fromParts("tel", Flows.CODE, null)).apply {
+    fun callIntent(context: Context, subscriptionId: Int?, code: String = Flows.CODE): Intent =
+        Intent(Intent.ACTION_CALL, Uri.fromParts("tel", code, null)).apply {
             accountFor(context, context.getSystemService(TelecomManager::class.java), subscriptionId)
                 ?.let { putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
             systemCaller(context, this)?.let { component = it }
@@ -156,6 +156,29 @@ class Prefs(context: Context) {
     var simSubscriptionId: Int?
         get() = sp.getInt("sim", -1).takeIf { it >= 0 }
         set(value) = sp.edit().putInt("sim", value ?: -1).apply()
+
+    /**
+     * The SIM chosen for [provider]. Nagad has no fallback to bKash's SIM: on a two-SIM phone the PIN would
+     * go to whichever Nagad account that SIM holds. A phone with one SIM needs no choice (see MainActivity).
+     */
+    fun simSubscriptionId(provider: Provider): Int? = when (provider) {
+        Provider.Bkash -> simSubscriptionId
+        Provider.Nagad -> sp.getInt("sim_nagad", -1).takeIf { it >= 0 }
+    }
+
+    fun savedSimSubscriptionId(provider: Provider): Int? = simSubscriptionId(provider)
+
+    fun setSimSubscriptionId(provider: Provider, value: Int?) {
+        when (provider) {
+            Provider.Bkash -> simSubscriptionId = value
+            Provider.Nagad -> sp.edit().putInt("sim_nagad", value ?: -1).apply()
+        }
+    }
+
+    /** Which service Home opens on: bKash or Nagad. */
+    var provider: Provider
+        get() = sp.getString("provider", null)?.let { name -> Provider.entries.firstOrNull { it.name == name } } ?: Provider.Bkash
+        set(value) = sp.edit().putString("provider", value.name).apply()
 
     /**
      * Guided mode: when a guide ended with bKash still holding its session (see [GuideSession.Lifecycle]);

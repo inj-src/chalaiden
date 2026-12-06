@@ -17,27 +17,28 @@ data class Transaction(
     val number: String,
     val amount: String,
     val trxId: String?,
-    /** Epoch millis, when bKash's reply came. */
+    /** Epoch millis, when the reply came. */
     val at: Long,
     val reference: String? = null,
     val groups: List<Int>? = null,
     val operator: Operator? = null,
     val postpaid: Boolean = false,
-    /** bKash's reply, as sent. */
+    /** The provider's reply, as sent. */
     val message: String = "",
+    val provider: Provider = Provider.Bkash,
 ) {
     val flow: UssdFlow
-        get() = UssdFlow(kind, emptyList(), number, amount, reference, groups, operator, postpaid)
+        get() = UssdFlow(kind, emptyList(), number, amount, reference, groups, operator, postpaid, provider)
     val outcome: Outcome.Success
         get() = Outcome.Success(message, trxId)
 
     companion object {
-        /** Only money that moved and bKash confirmed: no balances, no failures, nothing Chalaiden couldn't confirm. */
+        /** Only money that moved and was confirmed: no balances, no failures, nothing Chalaiden couldn't confirm. */
         fun of(flow: UssdFlow, outcome: Outcome, at: Long): Transaction? {
             if (outcome !is Outcome.Success || flow.kind == FlowKind.Balance) return null
             return Transaction(
                 flow.kind, flow.recipient ?: return null, flow.amount ?: return null, outcome.trxId, at,
-                flow.reference, flow.groups, flow.operator, flow.postpaid, outcome.message,
+                flow.reference, flow.groups, flow.operator, flow.postpaid, outcome.message, flow.provider,
             )
         }
     }
@@ -99,6 +100,7 @@ object History {
             .put("operator", t.operator?.name)
             .put("postpaid", t.postpaid)
             .put("message", t.message)
+            .put("provider", t.provider.name)
     }).toString()
 
     /** Entries that can't be read (a kind or operator renamed since) are skipped, not the whole file. */
@@ -119,6 +121,7 @@ object History {
                     operator = str("operator")?.let(Operator::valueOf),
                     postpaid = o.optBoolean("postpaid"),
                     message = o.optString("message"),
+                    provider = str("provider")?.let(Provider::valueOf) ?: Provider.Bkash,
                 )
             }.getOrNull()
         }

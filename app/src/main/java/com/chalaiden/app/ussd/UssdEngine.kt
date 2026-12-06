@@ -57,7 +57,9 @@ sealed interface RunState {
  * After the PIN is sent nothing is ever answered automatically again.
  */
 class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::currentTimeMillis) {
-    var state: RunState = RunState.Working(0, "Opening bKash menu")
+    private val service get() = flow.provider.label
+
+    var state: RunState = RunState.Working(0, "Opening ${flow.provider.label} menu")
         private set
 
     private var lastHandled: Dialog? = null
@@ -90,13 +92,13 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
         return when (val s = state) {
             is RunState.Working -> advance(s.stepIndex, dialog).also { if (it is Action.Reply) answered += dialog.textOrEmpty() }
             is RunState.AwaitingPin -> {
-                // A new dialog while we wait for the PIN means bKash dropped the session.
-                finish(textOf(dialog).let { Outcome.Failed(it.ifBlank { "bKash's menu timed out." }, pinSent = false, fromBkash = it.isNotBlank()) })
+                // A new dialog while we wait for the PIN means the service dropped the session.
+                finish(textOf(dialog).let { Outcome.Failed(it.ifBlank { "$service's menu timed out." }, pinSent = false, fromBkash = it.isNotBlank()) })
                 if (dialog is Dialog.Prompt) Action.Cancel else Action.Dismiss
             }
             RunState.Confirming -> {
                 if (dialog is Dialog.Prompt && dialog.text == pinPrompt) return Action.None
-                finish(Outcomes.classify(flow.kind, textOf(dialog)))
+                finish(Outcomes.classify(flow.kind, textOf(dialog), flow.provider))
                 if (dialog is Dialog.Prompt) Action.Cancel else Action.Dismiss
             }
             is RunState.Finished -> if (dialog is Dialog.Prompt) Action.Cancel else Action.Dismiss
@@ -140,19 +142,19 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
         return Action.Cancel
     }
 
-    /** A reply (the PIN included) could not be typed because the USSD field was gone. Nothing reached bKash. */
+    /** A reply (the PIN included) could not be typed because the USSD field was gone. Nothing reached the service. */
     fun onReplyUndelivered() {
         if (state is RunState.Finished) return
-        finish(Outcome.Failed("bKash closed the menu before Chalaiden could answer. Nothing was sent.", pinSent = false, fromBkash = false))
+        finish(Outcome.Failed("$service closed the menu before Chalaiden could answer. Nothing was sent.", pinSent = false, fromBkash = false))
     }
 
     /** The phone app's window went away without a final message. */
     fun onSessionLost() {
         when (state) {
             is RunState.Working, is RunState.AwaitingPin ->
-                finish(Outcome.Failed("bKash's menu closed before your PIN was sent.", pinSent = false, fromBkash = false))
+                finish(Outcome.Failed("$service's menu closed before your PIN was sent.", pinSent = false, fromBkash = false))
             RunState.Confirming ->
-                finish(Outcome.Unknown("bKash didn't reply after the PIN."))
+                finish(Outcome.Unknown("$service didn't reply after the PIN."))
             is RunState.Finished, RunState.Ready -> Unit
         }
     }
@@ -184,7 +186,13 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
                 Action.Reply(option)
             }
             is Step.Answer -> {
-                if (!step.prompt.containsMatchIn(Prompt.lastLine(text))) return mismatch(text)
+                if (!step.prompt.containsMatchIn(Prompt.lastLine(text))) {
+                    if (step.optional) {
+                        moveTo(index + 1)
+                        return advance(index + 1, dialog)
+                    }
+                    return mismatch(text)
+                }
                 moveTo(index + 1)
                 Action.Reply(step.value)
             }
@@ -206,7 +214,11 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
         val p = pin ?: return Action.None
         val details = Prompt.details(text).associate { (k, v) -> k.lowercase() to v }
         flow.recipient?.let { want ->
-            if (digits(details["to"]) != digits(want)) return mismatch(text)
+            // A merchant's name may sit beside its number ("Merchant: Cafe 24", "Account: 0178…"): only fields
+            // holding a phone-length number count. At least one must match, and none may disagree.
+            val numbers = details.filterKeys { RECIPIENT_KEY.containsMatchIn(it) }.values
+                .map { digits(it).orEmpty() }.filter { it.length >= 10 }
+            if (numbers.isEmpty() || numbers.any { it != digits(want) }) return mismatch(text)
         }
         flow.amount?.let { want ->
             // An amount that can't be read never matches, not even a summary whose amount can't be read either.
@@ -214,13 +226,20 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
             if (amountOf(details["amount"]) != wanted) return mismatch(text)
         }
         // A fee Chalaiden can't read is shown too, rather than taken as free.
-        val fee = (details["fee"] ?: details["charge"])?.takeIf { amountOf(it).let { a -> a == null || a > 0.0 } }
+        // Any fee-like field ("Fee", "Service Charge", "Cash Out Charge"), and the first that isn't zero:
+        // "Fee: Tk 0.00" beside "Charge: Tk 5.00" still holds the PIN back.
+        val fee = details.filterKeys { FEE_KEY.containsMatchIn(it) && "total" !in it }.values
+            .firstOrNull { amountOf(it).let { a -> a == null || a > 0.0 } }
         if (fee != null) {
             state = RunState.AwaitingPin(Prompt.details(text), clock(), feeToConfirm = fee)
             return Action.None
         }
         return submitPin(p)
     }
+
+    /** Summary fields naming who the money goes to (keys lowercased); a reference or counter never counts. */
+    private val RECIPIENT_KEY = Regex("""^(?!.*\b(?:ref\w*|counter|trx\w*|txn\w*)\b).*\b(?:to|merchant|receiver|uddokta|agent|account|a/c|number|mobile)\b""")
+    private val FEE_KEY = Regex("""\b(?:fee|charge|cost)\b""")
 
     private fun digits(s: String?) = s?.filter { it.isDigit() }?.takeLast(11)
 
@@ -244,11 +263,11 @@ class UssdEngine(val flow: UssdFlow, private val clock: () -> Long = System::cur
         state = RunState.Working(index, labelFor(index))
     }
 
-    /** A sometimes-asked pick takes the next step's words: most menus skip it, so naming it would mislead. */
+    /** A sometimes-asked step takes the next step's words: most menus skip it, so naming it would mislead. */
     private fun labelFor(index: Int): String = when (val step = flow.steps[index]) {
         is Step.Pick -> if (step.optional && index + 1 < flow.steps.size) labelFor(index + 1) else "Choosing ${step.label}"
-        is Step.Answer -> step.describe
-        Step.Pin -> "Waiting for bKash to confirm"
+        is Step.Answer -> if (step.optional && index + 1 < flow.steps.size) labelFor(index + 1) else step.describe
+        Step.Pin -> "Waiting for $service to confirm"
     }
 
     private fun mismatch(text: String, menuMissing: Boolean = false): Action {
@@ -274,11 +293,16 @@ object Outcomes {
      * Reads bKash's reply after the PIN was sent.
      * Misreading a failure as success is the worst case, so anything unrecognised is Unknown.
      */
-    fun classify(kind: FlowKind, text: String): Outcome {
+    fun classify(kind: FlowKind, text: String, provider: Provider = Provider.Bkash): Outcome {
         val trx = Prompt.trxId(text)
-        if (trx != null) return Outcome.Success(text, trx)
+        if (trx != null) {
+            // bKash only sends a TrxID with a success. Nagad's receipts haven't been seen failing yet, so a
+            // TxnID beside failure words and no "successful" is left for the user to check, not shown as paid.
+            val doubtful = provider != Provider.Bkash && FAILURE.containsMatchIn(text) && !SUCCESS.containsMatchIn(text)
+            return if (doubtful) Outcome.Unknown(text) else Outcome.Success(text, trx)
+        }
         if (kind == FlowKind.Balance && Regex("""balance""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
-            Regex("""Tk\.?\s*[\d,]+""").containsMatchIn(text)
+            Regex("""Tk\.?\s*[\d,]+""", RegexOption.IGNORE_CASE).containsMatchIn(text)
         ) return Outcome.Success(text, null)
 
         // No receipt. bKash's refusals are short sentences ("Cannot pay self.", "Insufficient balance",
@@ -287,6 +311,8 @@ object Outcomes {
         if (FAILURE.containsMatchIn(text)) return Outcome.Failed(text, pinSent = true)
         return Outcome.Unknown(text)
     }
+
+    private val SUCCESS = Regex("""\bsuccess(?:ful(?:ly)?)?\b""", RegexOption.IGNORE_CASE)
 
     private val FAILURE = Regex(
         """\b(cannot|can'?t|unable|not (?:allowed|permitted|valid|registered|eligible|found|active)|invalid|""" +

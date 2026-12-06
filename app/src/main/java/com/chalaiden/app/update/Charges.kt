@@ -1,6 +1,7 @@
 package com.chalaiden.app.update
 
 import android.content.Context
+import com.chalaiden.app.ussd.Provider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,34 +12,51 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * bKash's cash out charge, for Send money's "Cash out charge": the sender covers what the other person will
- * pay an agent to cash the money out. bKash changes the rate now and then, so it isn't fixed in the app: it's
- * read from `config/charges.json` in the repository, as often as updates are checked. Like that check, the
- * request carries nothing about the phone. Offline, the last rate read stands, else [DEFAULT_BP].
+ * Cash out charges for Send money's "Add cash out charge": the sender covers what the other person will
+ * pay an agent/uddokta to cash the money out. Rates are read from `config/charges.json` in the repository,
+ * as often as updates are checked. Offline, the last rate read stands, else [DEFAULT_BP] / [DEFAULT_NAGAD_BP].
  */
 object Charges {
     private const val SOURCE = "https://raw.githubusercontent.com/inj-src/chalaiden/main/config/charges.json"
 
-    /** 1.85%, in hundredths of a percent, so the sums stay in whole numbers. */
+    /** bKash USSD: 1.85%, in hundredths of a percent, so the sums stay in whole numbers. */
     const val DEFAULT_BP = 185
+
+    /** Nagad USSD: 1.50%, in hundredths of a percent. */
+    const val DEFAULT_NAGAD_BP = 150
 
     private const val EVERY_MILLIS = 6 * 60 * 60 * 1000L
 
     private val _cashOutBp = MutableStateFlow(DEFAULT_BP)
     val cashOutBp: StateFlow<Int> = _cashOutBp.asStateFlow()
 
-    /** The rate saved by the last check, before any new one lands. */
-    fun load(context: Context) {
-        _cashOutBp.value = prefs(context).getInt(BP, DEFAULT_BP)
+    private val _nagadCashOutBp = MutableStateFlow(DEFAULT_NAGAD_BP)
+    val nagadCashOutBp: StateFlow<Int> = _nagadCashOutBp.asStateFlow()
+
+    fun cashOutBp(provider: Provider): StateFlow<Int> = when (provider) {
+        Provider.Bkash -> cashOutBp
+        Provider.Nagad -> nagadCashOutBp
     }
 
-    /** Asks for the current rate at most every few hours; offline it fails quietly. */
+    /** The rates saved by the last check, before any new one lands. */
+    fun load(context: Context) {
+        val sp = prefs(context)
+        _cashOutBp.value = sp.getInt(BP, DEFAULT_BP)
+        _nagadCashOutBp.value = sp.getInt(NAGAD_BP, DEFAULT_NAGAD_BP)
+    }
+
+    /** Asks for the current rates at most every few hours; offline it fails quietly. */
     suspend fun refresh(context: Context) {
         val sp = prefs(context)
         if (System.currentTimeMillis() - sp.getLong(CHECKED_AT, 0L) < EVERY_MILLIS) return
-        val bp = withContext(Dispatchers.IO) { runCatching { parse(fetch()) }.getOrNull() } ?: return
-        sp.edit().putInt(BP, bp).putLong(CHECKED_AT, System.currentTimeMillis()).apply()
-        _cashOutBp.value = bp
+        val rates = withContext(Dispatchers.IO) { runCatching { parseRates(fetch()) }.getOrNull() } ?: return
+        sp.edit().apply {
+            rates.bkash?.let { putInt(BP, it) }
+            rates.nagad?.let { putInt(NAGAD_BP, it) }
+            putLong(CHECKED_AT, System.currentTimeMillis())
+        }.apply()
+        rates.bkash?.let { _cashOutBp.value = it }
+        rates.nagad?.let { _nagadCashOutBp.value = it }
     }
 
     /**
@@ -60,11 +78,20 @@ object Charges {
         }
     }
 
-    /** A rate outside 0.01% to 5% is a typo in the file, not bKash's price: the last good one stays. */
-    private fun parse(json: String): Int? =
-        Math.round(JSONObject(json).getDouble("cash_out_percent") * 100).toInt().takeIf { it in 1..500 }
+    internal data class Rates(val bkash: Int?, val nagad: Int?)
+
+    /**
+     * A rate outside 0.01% to 5% is a typo in the file, not a real price: the last good one stays. Each
+     * rate is read on its own, so a typo in one doesn't throw the other away.
+     */
+    internal fun parseRates(json: String): Rates? {
+        val o = JSONObject(json)
+        fun rate(key: String) = o.optDouble(key).takeIf { !it.isNaN() }?.let { Math.round(it * 100).toInt() }?.takeIf { it in 1..500 }
+        return Rates(rate("cash_out_percent"), rate("nagad_cash_out_percent")).takeIf { it.bkash != null || it.nagad != null }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences("chalaiden_charges", Context.MODE_PRIVATE)
     private const val BP = "cash_out_bp"
+    private const val NAGAD_BP = "nagad_cash_out_bp"
     private const val CHECKED_AT = "checked_at"
 }

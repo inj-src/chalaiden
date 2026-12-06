@@ -46,8 +46,8 @@ fun A11yDisclosureHost() {
     ChoiceSheet(
         art = null, // left-aligned: a list reads badly centred
         title = "Chalaiden uses Accessibility",
-        body = "To answer bKash for you, Chalaiden uses Android's Accessibility service. With it switched on, Chalaiden:\n\n" +
-            "• reads only bKash's *247# menu, in your phone app, while you pay, send money, cash out or check your balance\n" +
+        body = "To answer bKash and Nagad for you, Chalaiden uses Android's Accessibility service. With it switched on, Chalaiden:\n\n" +
+            "• reads only the bKash (*247#) or Nagad (*167#) menu, in your phone app, while you pay, send money, cash out or check your balance\n" +
             "• types your answers into that menu: the number, amount and reference, and your PIN after you've checked the summary\n\n" +
             "It doesn't look at other apps, and nothing it reads leaves your phone. You can switch it off any time in Settings.",
         primary = "Agree and continue" to { A11yConsent.agree(context) },

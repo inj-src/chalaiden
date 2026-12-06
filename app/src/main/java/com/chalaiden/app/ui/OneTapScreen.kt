@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -79,26 +81,33 @@ import com.chalaiden.app.ui.components.TextAction
 import com.chalaiden.app.ui.components.TopBar
 import com.chalaiden.app.ui.theme.Type
 import com.chalaiden.app.ui.theme.tokens
-
-private const val PIN_DIGITS = 5
+import com.chalaiden.app.ussd.Provider
 
 /**
- * One Tap, from Home's ⋮ menu: save the bKash PIN locked to the fingerprint, change it, or turn it off.
- * [guided]: the phone uses Guided mode, where One Tap can't help (the user types into bKash's own box).
- * [change]: open on typing a new PIN, after bKash refused the saved one.
+ * One Tap, from Home's ⋮ menu: save a bKash or Nagad PIN locked to the fingerprint, change it, or turn it off.
+ * [guided]: the phone uses Guided mode, where One Tap can't help (the user types into the menu's own box).
+ * [change]: open on typing a new PIN, after the service refused the saved one.
  */
 @Composable
-fun OneTapScreen(guided: Boolean, change: Boolean, onBack: () -> Unit) {
+fun OneTapScreen(
+    guided: Boolean,
+    change: Boolean,
+    onBack: () -> Unit,
+    initialProvider: Provider = Provider.Bkash,
+) {
     val t = tokens
     val context = LocalContext.current
-    val saved by OneTap.saved.collectAsState()
+    var provider by remember { mutableStateOf(initialProvider) }
+    val saved by OneTap.saved(provider).collectAsState()
     var readiness by remember { mutableStateOf(OneTap.readiness(context)) }
     // Typing the PIN to save. Plain remember, never saveable: the PIN must not reach the saved state.
-    var entering by remember { mutableStateOf(change && OneTap.saved.value && readiness == OneTap.Readiness.Ready) }
+    var entering by remember { mutableStateOf(change && OneTap.saved(initialProvider).value && readiness == OneTap.Readiness.Ready) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         readiness = OneTap.readiness(context) // back from Settings
-        // All fingerprints removed: Android has destroyed the key, so the saved PIN can never open again.
-        if (readiness == OneTap.Readiness.NoneEnrolled && OneTap.saved.value) OneTap.forget(context)
+        // All fingerprints removed: Android has destroyed the keys, so saved PINs can never open again.
+        if (readiness == OneTap.Readiness.NoneEnrolled) {
+            Provider.entries.forEach { p -> if (OneTap.saved(p).value) OneTap.forget(context, p) }
+        }
         if (readiness != OneTap.Readiness.Ready) entering = false // nothing to lock a new PIN with
     }
     // Only Ready can lock a new PIN; anything else and there's no PIN pad to back out of.
@@ -107,27 +116,52 @@ fun OneTapScreen(guided: Boolean, change: Boolean, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(t.bg).systemBarsPadding()) {
         TopBar("One Tap", onBack = { if (typing) entering = false else onBack() })
+        // Also while the sensor is away, so a PIN saved for the other service can still be found and turned off.
+        if (!typing && (readiness == OneTap.Readiness.Ready || Provider.entries.any { OneTap.saved(it).value })) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(50)).background(t.surface).padding(4.dp).selectableGroup(),
+            ) {
+                Provider.entries.forEach { p ->
+                    val on = provider == p
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50))
+                            .background(if (on) t.ink else t.surface)
+                            .selectable(selected = on, role = Role.RadioButton) { provider = p },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(p.label, style = Type.button, color = if (on) t.bg else t.inkSoft, maxLines = 1)
+                    }
+                }
+            }
+        }
         when {
-            typing -> SavePin(onSaved = { entering = false })
+            typing -> SavePin(provider, onSaved = { entering = false })
             readiness == OneTap.Readiness.NoneEnrolled -> Blocked(
                 "Add a fingerprint first",
                 "One Tap uses your phone's fingerprint lock. Add a fingerprint in Settings, then come back here.",
                 action = "Open Settings" to { openEnroll(context) },
             )
             // Still on when the sensor is out for now, so it can be turned off.
-            saved -> OnState(onChange = { if (readiness == OneTap.Readiness.Ready) entering = true }, changeable = readiness == OneTap.Readiness.Ready, onTurnOff = { OneTap.forget(context) }, guided = guided)
+            saved -> OnState(
+                provider = provider,
+                onChange = { if (readiness == OneTap.Readiness.Ready) entering = true },
+                changeable = readiness == OneTap.Readiness.Ready,
+                onTurnOff = { OneTap.forget(context, provider) },
+                guided = guided,
+            )
             readiness == OneTap.Readiness.Unavailable -> Blocked(
                 "One Tap isn't available on this phone",
                 "This phone doesn't have a fingerprint sensor secure enough for One Tap. You can still type your PIN as usual.",
                 action = null,
             )
-            else -> Intro(guided, onStart = { entering = true })
+            else -> Intro(provider, guided, onStart = { entering = true })
         }
     }
 }
 
 @Composable
-private fun Intro(guided: Boolean, onStart: () -> Unit) {
+private fun Intro(provider: Provider, guided: Boolean, onStart: () -> Unit) {
     val t = tokens
     val context = LocalContext.current
     val sensor = remember { OneTap.sensor(context) }
@@ -138,13 +172,13 @@ private fun Intro(guided: Boolean, onStart: () -> Unit) {
             Text("Pay with your fingerprint", style = Type.display, color = t.ink)
             Spacer(Modifier.height(10.dp))
             Text(
-                "Save your bKash PIN once, then just use your fingerprint. You can still type your PIN any time.",
+                "Save your ${provider.label} PIN once, then just use your fingerprint. You can still type your PIN any time.",
                 style = Type.body, color = t.inkSoft,
             )
             Spacer(Modifier.height(24.dp))
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (guided) GuidedNote()
-                Fact(AppIcons.Lock, "Your PIN stays locked on this phone, unlocks only with your fingerprint, and only goes to bKash.")
+                Fact(AppIcons.Lock, "Your PIN stays locked on this phone, unlocks only with your fingerprint, and only goes to ${provider.label}.")
                 Fact(AppIcons.Alert, "Anyone whose fingerprint is on this phone can pay with it.")
             }
         }
@@ -155,18 +189,18 @@ private fun Intro(guided: Boolean, onStart: () -> Unit) {
 }
 
 @Composable
-private fun OnState(onChange: () -> Unit, changeable: Boolean, onTurnOff: () -> Unit, guided: Boolean) {
+private fun OnState(provider: Provider, onChange: () -> Unit, changeable: Boolean, onTurnOff: () -> Unit, guided: Boolean) {
     val t = tokens
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
         Box(Modifier.size(88.dp).clip(CircleShape).background(t.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(AppIcons.Fingerprint, contentDescription = null, tint = t.accent, modifier = Modifier.size(44.dp))
         }
         Spacer(Modifier.height(24.dp))
-        Text("One Tap is on", style = Type.display, color = t.ink)
+        Text("${provider.label} One Tap is on", style = Type.display, color = t.ink)
         Spacer(Modifier.height(10.dp))
-        val suspect by OneTap.suspect.collectAsState()
+        val suspect by OneTap.suspect(provider).collectAsState()
         Text(
-            if (suspect) "bKash didn't accept your saved PIN last time. Change it below to use your fingerprint again."
+            if (suspect) "${provider.label} didn't accept your saved PIN last time. Change it below to use your fingerprint again."
             else "Use your fingerprint to pay, send money, cash out or check your balance. " +
                 "To type your PIN instead, tap Use PIN when the fingerprint box opens.",
             style = Type.body, color = if (suspect) t.error else t.inkSoft,
@@ -197,10 +231,11 @@ private class SaveRequest {
 
 /** The PIN pad, then the fingerprint that locks what was typed. */
 @Composable
-private fun SavePin(onSaved: () -> Unit) {
+private fun SavePin(provider: Provider, onSaved: () -> Unit) {
     val t = tokens
     val context = LocalContext.current
-    var pin by remember { mutableStateOf("") }
+    val pinDigits = provider.pinLength
+    var pin by remember(provider) { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
     // The sheet goes with this screen: leaving it (or the activity being recreated) cancels it, and an
@@ -215,18 +250,18 @@ private fun SavePin(onSaved: () -> Unit) {
     }
     fun save() {
         val activity = context.fragmentActivity() ?: return
-        val cipher = runCatching { OneTap.encrypter(context) }.getOrElse {
+        val cipher = runCatching { OneTap.encrypter(context, provider) }.getOrElse {
             problem = "Your phone couldn't lock your PIN. Try again."
             return
         }
         val entered = pin
         asking = true
-        request.prompt = activity.askFingerprint("Save your PIN", "Confirm with your fingerprint to save it", "Cancel", cipher, confirm = true) { touch ->
+        request.prompt = activity.askFingerprint("Save your ${provider.label} PIN", "Confirm with your fingerprint to save it", "Cancel", cipher, confirm = true) { touch ->
             request.prompt = null
             if (request.gone) return@askFingerprint
             asking = false
             when (touch) {
-                is Touch.Unlocked -> runCatching { OneTap.store(context, touch.cipher, entered) }
+                is Touch.Unlocked -> runCatching { OneTap.store(context, touch.cipher, entered, provider) }
                     .onSuccess { pin = ""; onSaved() }
                     .onFailure { problem = "Couldn't save it. Try again." }
                 Touch.Declined -> Unit
@@ -239,12 +274,12 @@ private fun SavePin(onSaved: () -> Unit) {
     val compact = maxHeight < 560.dp
     Column(Modifier.fillMaxSize().then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(8.dp))
-        Text("Enter your bKash PIN", style = Type.display.copy(fontSize = 26.sp.capScale(), lineHeight = 31.sp.capScale()), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("Enter your ${provider.label} PIN", style = Type.display.copy(fontSize = 26.sp.capScale(), lineHeight = 31.sp.capScale()), color = t.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         // Capped and scrolling, so a large font size can't squeeze the keypad.
         Column(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
             Text(
-                problem ?: "Locked to your fingerprint. If bKash ever says your PIN is wrong, you can change or remove it.",
+                problem ?: "Locked to your fingerprint. If ${provider.label} ever says your PIN is wrong, you can change or remove it.",
                 style = Type.label.copy(lineHeight = 20.sp), color = if (problem != null) t.error else t.inkSoft,
                 // Only a problem is read out as it appears, not the hint coming back on the next digit.
                 modifier = if (problem != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
@@ -256,16 +291,16 @@ private fun SavePin(onSaved: () -> Unit) {
             if (compact) Modifier.padding(top = 24.dp) else Modifier.weight(1f).padding(top = 24.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            PinDots(pin.length, PIN_DIGITS, Modifier.align(Alignment.CenterHorizontally))
+            PinDots(pin.length, pinDigits, Modifier.align(Alignment.CenterHorizontally))
             Keypad(
-                onKey = { if (pin.length < PIN_DIGITS) pin += it; problem = null },
+                onKey = { if (pin.length < pinDigits) pin += it; problem = null },
                 onBackspace = { pin = pin.dropLast(1) },
                 modifier = if (compact) Modifier.padding(top = 16.dp) else Modifier.weight(1f, fill = false).padding(top = 28.dp),
                 keyHeight = if (compact) 48.dp else null,
             )
         }
         Spacer(Modifier.height(12.dp))
-        PrimaryButton("Save PIN", enabled = pin.length == PIN_DIGITS && !asking, modifier = Modifier.padding(bottom = 12.dp)) { save() }
+        PrimaryButton("Save PIN", enabled = pin.length == pinDigits && !asking, modifier = Modifier.padding(bottom = 12.dp)) { save() }
     }
     }
 }

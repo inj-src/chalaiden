@@ -53,20 +53,20 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("Version ${BuildConfig.VERSION_NAME}", style = Type.label, color = t.inkSoft)
             Spacer(Modifier.height(20.dp))
             Text(
-                "Pay a shop, send money, cash out or check your balance with bKash when there's no internet.",
+                "Pay a shop, send money, cash out or check your balance with bKash or Nagad when there's no internet.",
                 style = Type.title, color = t.ink,
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                "Chalaiden goes through bKash's *247# menu for you and shows you bKash's answer. " +
-                    "*247# works over your mobile signal, so you don't need any mobile data.",
+                "Chalaiden goes through bKash's *247# and Nagad's *167# menus for you and shows you their answer. " +
+                    "Both work over your mobile signal, so you don't need any mobile data.",
                 style = Type.body, color = t.inkSoft,
             )
             Spacer(Modifier.height(24.dp))
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Fact(AppIcons.Lock, "Your PIN goes only to bKash. Chalaiden saves it only if you turn on One Tap, and then locked to your fingerprint.")
+                Fact(AppIcons.Lock, "Your PIN goes only to bKash or Nagad. Chalaiden saves it only if you turn on One Tap, and then locked to your fingerprint.")
                 Fact(AppIcons.Scan, "A shop's number is read from its card on your phone. Nothing is uploaded.")
-                Fact(AppIcons.Alert, "Chalaiden isn't made by bKash or connected to it.")
+                Fact(AppIcons.Alert, "Chalaiden isn't made by bKash or Nagad, or connected to them.")
             }
             Spacer(Modifier.height(28.dp))
             Row(

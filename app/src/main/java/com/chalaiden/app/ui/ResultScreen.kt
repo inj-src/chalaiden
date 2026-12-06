@@ -171,7 +171,7 @@ private fun ResultBody(
                     Spacer(Modifier.height(8.dp))
                     Text(it, style = Type.body, color = soft)
                 }
-                reason(outcome)?.let { (caption, words) ->
+                reason(flow, outcome)?.let { (caption, words) ->
                     Spacer(Modifier.height(16.dp))
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(t.surface).padding(12.dp)) {
                         Text(caption, style = Type.label, color = soft)
@@ -198,10 +198,10 @@ private fun ResultBody(
             DetailRow("Time", SimpleDateFormat("h:mm a", Locale.ENGLISH).format(time), Modifier.padding(vertical = 4.dp))
             DetailRow("Date", SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(time), Modifier.padding(vertical = 4.dp))
             if (outcome is Outcome.Success) {
-                // A reply bKash sent that Chalaiden couldn't read as a balance or a TrxID: show it as sent.
+                // A reply the service sent that Chalaiden couldn't read as a balance or a TrxID: show it as sent.
                 outcome.message.takeIf { balances.isEmpty() && outcome.trxId == null && it.isNotBlank() }?.let {
                     Spacer(Modifier.height(16.dp))
-                    Text("bKash said", style = Type.label, color = soft)
+                    Text("${flow.provider.label} said", style = Type.label, color = soft)
                     Text(it, style = Type.body, color = soft)
                 }
             }
@@ -258,11 +258,11 @@ private fun RetryButton(left: Int, total: Int, onRetry: () -> Unit) {
  * bKash's own words, when they add something to the title. Skipped where Chalaiden has already said what
  * happened in plainer words and bKash's text would contradict it ("Please select a valid option" for busy).
  */
-private fun reason(outcome: Outcome): Pair<String, String>? = when (outcome) {
+private fun reason(flow: UssdFlow, outcome: Outcome): Pair<String, String>? = when (outcome) {
     is Outcome.Failed -> outcome.message.takeUnless {
         it.isBlank() || outcome.menuMissing || it.contains("Connection problem", ignoreCase = true)
-    }?.let { (if (outcome.fromBkash) "bKash said" else "What happened") to it }
-    // Either bKash's last reply or Chalaiden's note on how the session ended, so not "bKash said".
+    }?.let { (if (outcome.fromBkash) "${flow.provider.label} said" else "What happened") to it }
+    // Either the service's last reply or Chalaiden's note on how the session ended.
     is Outcome.Unknown -> outcome.message.takeIf { it.isNotBlank() }?.let { "Details" to it }
     else -> null
 }
@@ -310,6 +310,7 @@ private fun describe(flow: UssdFlow, outcome: Outcome): Pair<String, String?> {
         FlowKind.Balance -> "Your balance"
         FlowKind.Recharge -> "Recharged"
     }
+    val service = flow.provider.label
     return when (outcome) {
         is Outcome.Success -> done to when (flow.kind) {
             FlowKind.Payment -> "Show this screen to the shop."
@@ -317,13 +318,13 @@ private fun describe(flow: UssdFlow, outcome: Outcome): Pair<String, String?> {
             else -> null
         }
         is Outcome.Failed -> if (outcome.pinSent) {
-            "Not completed" to "bKash didn't accept this after your PIN. Check its message below before trying again."
+            "Not completed" to "$service didn't accept this after your PIN. Check its message below before trying again."
         } else if (outcome.menuMissing) {
-            "bKash was still busy" to "Nothing was charged. bKash was finishing your last request. Wait a moment, then try again."
+            "$service was still busy" to "Nothing was charged. $service was finishing your last request. Wait a moment, then try again."
         } else {
             val expired = outcome.message.contains("Connection problem", ignoreCase = true)
-            (if (expired) "bKash timed out" else "Didn't go through") to
-                "Nothing was charged. " + if (expired) "bKash only waits about 3 minutes for your PIN." else "This stopped before your PIN was sent."
+            (if (expired) "$service timed out" else "Didn't go through") to
+                "Nothing was charged. " + if (expired) "$service only waits about 3 minutes for your PIN." else "This stopped before your PIN was sent."
         }
         is Outcome.Unknown -> "Check your balance" to
             "Chalaiden couldn't tell if this went through. Check your balance before trying again."
@@ -517,7 +518,7 @@ private class Receipt(context: Context) {
 
         // Large enough to survive a chat app's recompression.
         val foot = text(36f, 400, soft)
-        val note = "$done through bKash *247# with Chalaiden"
+        val note = "$done through ${flow.provider.label} ${flow.provider.code} with Chalaiden"
         c.drawText(note, (w - foot.measureText(note)) / 2, cardBottom + 84f, foot)
 
         val height = (cardBottom + 84f + 64f).toInt()

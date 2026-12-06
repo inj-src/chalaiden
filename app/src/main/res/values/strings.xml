@@ -4,5 +4,5 @@
     <string name="keyboard_subtype">bKash replies</string>
     <string name="shortcut_scan">Scan to pay</string>
     <string name="accessibility_label">Chalaiden</string>
-    <string name="accessibility_summary">Answers bKash\'s *247# menu for you</string>
+    <string name="accessibility_summary">Answers bKash\'s *247# and Nagad\'s *167# menus for you</string>
 </resources>

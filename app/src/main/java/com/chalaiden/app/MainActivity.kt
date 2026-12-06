@@ -92,6 +92,7 @@ import com.chalaiden.app.ussd.Dialer
 import com.chalaiden.app.ussd.FlowKind
 import com.chalaiden.app.ussd.Flows
 import com.chalaiden.app.ussd.Operator
+import com.chalaiden.app.ussd.Provider
 import com.chalaiden.app.ussd.GUIDED_MODE
 import com.chalaiden.app.ussd.Method
 import com.chalaiden.app.ussd.Outcome
@@ -110,14 +111,20 @@ import com.chalaiden.app.onetap.OneTap
 
 private sealed interface Screen {
     data object Home : Screen
-    data class Scan(val kind: FlowKind) : Screen
+    data class Scan(val kind: FlowKind, val provider: Provider = Provider.Bkash) : Screen
     /** [groups]: how the scanned card spaced the digits, so the rail can match it; null for the usual 3-4-4. */
-    data class Number(val kind: FlowKind, val number: String, val crop: Bitmap?, val groups: List<Int>? = null) : Screen
+    data class Number(
+        val kind: FlowKind,
+        val number: String,
+        val crop: Bitmap?,
+        val groups: List<Int>? = null,
+        val provider: Provider = Provider.Bkash,
+    ) : Screen
     data class Amount(
         val kind: FlowKind, val number: String, val groups: List<Int>? = null, val reference: String = "",
-        val operator: Operator? = null, val postpaid: Boolean = false,
+        val operator: Operator? = null, val postpaid: Boolean = false, val provider: Provider = Provider.Bkash,
     ) : Screen
-    data object Recharge : Screen
+    data class Recharge(val provider: Provider = Provider.Bkash) : Screen
     data object History : Screen
     /** A transaction from History, shown as its result was. */
     data class Past(val tx: Transaction) : Screen
@@ -125,12 +132,12 @@ private sealed interface Screen {
     data class Result(val flow: UssdFlow, val outcome: Outcome, val wave: Boolean = false) : Screen
     /** [fromStart]: opened from the menu, so the steps run again from the first rather than jumping to what's missing. */
     data class Setup(val then: UssdFlow?, val fromStart: Boolean = false) : Screen
-    /** Step-by-step set-up for one way of answering bKash, opened from Setup. */
+    /** Step-by-step set-up for one way of answering the USSD menu, opened from Setup. */
     data class MethodGuide(val method: Method) : Screen
     data object About : Screen
     data object Updates : Screen
-    /** [change]: open straight on typing a new PIN (after bKash refused the saved one). */
-    data class OneTap(val change: Boolean = false) : Screen
+    /** [change]: open straight on typing a new PIN (after the service refused the saved one). */
+    data class OneTap(val change: Boolean = false, val provider: Provider = Provider.Bkash) : Screen
 }
 
 /** Away this long, and coming back counts as opening Chalaiden again (for One Tap's offer). */
@@ -140,6 +147,7 @@ private const val REOPEN_AFTER_MS = 30 * 60 * 1000L
 class MainActivity : FragmentActivity() {
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     private val prefs by lazy { Prefs(this) }
+    private var selectedProvider by mutableStateOf(Provider.Bkash)
 
     /** Bumped when setup changes outside Compose (root or Shizuku fixes), so screens re-check readiness. */
     private var setupTick by mutableIntStateOf(0)
@@ -195,6 +203,7 @@ class MainActivity : FragmentActivity() {
         StepReplay.attach()
         Charges.load(this)
         OneTap.init(this)
+        selectedProvider = prefs.provider
         if (savedInstanceState == null) prefs.opens += 1 // and in onStart, when it comes back after a while
         GuideSession.bind(this)
         GuideCover.attach(this)
@@ -420,7 +429,7 @@ class MainActivity : FragmentActivity() {
             PinEntry.reset()
             UssdSession.abandon()
             stack.clear()
-            stack += listOf(Screen.Home, Screen.Scan(FlowKind.Payment))
+            stack += listOf(Screen.Home, Screen.Scan(FlowKind.Payment, selectedProvider))
         }
     }
 
@@ -439,32 +448,34 @@ class MainActivity : FragmentActivity() {
     private fun replaceTop(s: Screen) { forward = true; stack[stack.lastIndex] = s }
     private fun home() { forward = false; stack.clear(); stack += Screen.Home }
 
-    private fun phoneReady() = Dialer.hasPermissions(this) && simId() != null
+    private fun phoneReady(provider: Provider = selectedProvider) = Dialer.hasPermissions(this) && simId(provider) != null
 
     /** Nothing left to set up: automatic answering works, or the user chose guided mode. */
     private fun ready() = phoneReady() && inUse() != null
 
-    /** One Tap's one-time offer: second open or later, set up, answering bKash itself, a fingerprint on the phone. */
+    /** One Tap's one-time offer: second open or later, set up, answering itself, a fingerprint on the phone. */
     private fun offerOneTap(): Boolean = !prefs.oneTapOffered && prefs.opens >= 2 && ready() &&
-        inUse() != Method.Guided && !OneTap.saved.value && OneTap.readiness(this) == OneTap.Readiness.Ready
+        inUse() != Method.Guided && !OneTap.saved(selectedProvider).value && OneTap.readiness(this) == OneTap.Readiness.Ready
 
     /** A killed session left the keyboards off, and neither root nor Shizuku is here to turn them back on. */
     private fun keyboardOff(): Boolean = prefs.imeToRestore != null && !UssdSession.isActive &&
         runCatching { getSystemService(android.view.inputmethod.InputMethodManager::class.java).enabledInputMethodList.isEmpty() }
             .getOrDefault(false)
 
-    private fun simId(): Int? {
+    private fun simId(provider: Provider = selectedProvider): Int? {
         val sims = Dialer.sims(this)
-        return prefs.simSubscriptionId?.takeIf { id -> sims.any { it.subscriptionId == id } }
+        return prefs.simSubscriptionId(provider)?.takeIf { id -> sims.any { it.subscriptionId == id } }
             ?: sims.singleOrNull()?.subscriptionId
     }
 
     private fun start(flow: UssdFlow) {
-        if (phoneReady() && backend() != null) return run(flow)
+        // The flow's own provider: Home may have moved on, and each has its own SIM.
+        if (phoneReady(flow.provider) && backend() != null) return run(flow)
         checkSetup {
             when {
-                phoneReady() && backend() != null -> run(flow)
-                phoneReady() && GUIDED_MODE && prefs.method == Method.Guided -> startGuided(flow)
+                phoneReady(flow.provider) && backend() != null -> run(flow)
+                // Guided mode's menu numbers and keyboard are bKash's: Nagad isn't guided.
+                phoneReady(flow.provider) && GUIDED_MODE && prefs.method == Method.Guided && flow.provider == Provider.Bkash -> startGuided(flow)
                 else -> push(Screen.Setup(then = flow))
             }
         }
@@ -493,8 +504,9 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun dialGuided(flow: UssdFlow) {
-        GuideSession.start(flow) // before dialling, so the card is ready as bKash's dialog comes up
-        runCatching { startActivity(Dialer.callIntent(this, simId())) }.onFailure { GuideSession.end(GuideSession.End.Closed) }
+        GuideSession.start(flow) // before dialling, so the card is ready as the dialog comes up
+        runCatching { startActivity(Dialer.callIntent(this, simId(flow.provider), flow.provider.code)) }
+            .onFailure { GuideSession.end(GuideSession.End.Closed) }
     }
 
     /** Shows the PIN screen. Nothing is dialled until "Hold to pay" is pressed (see [drive]). */
@@ -529,7 +541,8 @@ class MainActivity : FragmentActivity() {
      * activity is in front, and hiding the cover for the sheet shows nothing of bKash's.
      */
     private fun payWithFingerprint(flow: UssdFlow, settle: Long) {
-        if (OneTap.prompting.value || !OneTap.saved.value || OneTap.suspect.value) return
+        val provider = flow.provider
+        if (OneTap.prompting.value || !OneTap.saved(provider).value || OneTap.suspect(provider).value) return
         val run = runId
         val ready = {
             run == runId && stack.lastOrNull() == Screen.Running && PinEntry.pin.isEmpty() &&
@@ -546,19 +559,21 @@ class MainActivity : FragmentActivity() {
                 withTimeoutOrNull(1_000) { RunCover.onScreen.first { !it } } ?: return@launch
                 // Behind another app the sheet can't open, and androidx would never call back.
                 if (RunCover.onScreen.value || !ready() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                val cipher = OneTap.decrypter(this@MainActivity)
+                val cipher = OneTap.decrypter(this@MainActivity, provider)
                 if (cipher == null) {
-                    OneTap.pinNotice.value = if (OneTap.saved.value) "Couldn't unlock your saved PIN. Type it this time. If this keeps happening, turn One Tap off and on again from the top-right menu."
+                    OneTap.pinNotice.value = if (OneTap.saved(provider).value) "Couldn't unlock your saved PIN. Type it this time. If this keeps happening, turn One Tap off and on again from the top-right menu."
                     else "Your saved PIN stopped working and was removed. Type your PIN."
                     return@launch
                 }
                 val amount = flow.amount?.toLongOrNull()?.let { "%,d TK".format(it) }
+                // Says which service: the Scan shortcut opens on whichever Home was last left on.
+                val by = " with ${flow.provider.label}"
                 val title = when (flow.kind) {
-                    FlowKind.Payment -> amount?.let { "Pay $it?" } ?: "Pay?"
-                    FlowKind.SendMoney -> amount?.let { "Send $it?" } ?: "Send money?"
-                    FlowKind.CashOut -> amount?.let { "Cash out $it?" } ?: "Cash out?"
-                    FlowKind.Balance -> "Check your balance?"
-                    FlowKind.Recharge -> amount?.let { "Recharge $it?" } ?: "Recharge?"
+                    FlowKind.Payment -> amount?.let { "Pay $it$by?" } ?: "Pay$by?"
+                    FlowKind.SendMoney -> amount?.let { "Send $it$by?" } ?: "Send money$by?"
+                    FlowKind.CashOut -> amount?.let { "Cash out $it$by?" } ?: "Cash out$by?"
+                    FlowKind.Balance -> "Check your ${flow.provider.label} balance?"
+                    FlowKind.Recharge -> amount?.let { "Recharge $it$by?" } ?: "Recharge$by?"
                 }
                 sheet = askFingerprint(
                     title = title,
@@ -573,13 +588,13 @@ class MainActivity : FragmentActivity() {
                     if (isDestroyed || isFinishing) return@askFingerprint
                     when (touch) {
                         is Touch.Unlocked -> {
-                            val pin = OneTap.read(this@MainActivity, touch.cipher)
+                            val pin = OneTap.read(this@MainActivity, touch.cipher, provider)
                             if (pin == null) {
                                 OneTap.pinNotice.value = "Couldn't unlock your saved PIN. Type it this time."
                             } else if (ready()) {
                                 OneTap.usedThisRun = true
                                 PinEntry.reset()
-                                // As the hold does: start walking the menu, and send the PIN once bKash's summary matches.
+                                // As the hold does: start walking the menu, and send the PIN once the summary matches.
                                 UssdSession.warmUp()
                                 UssdSession.confirm(pin)
                             }
@@ -630,17 +645,17 @@ class MainActivity : FragmentActivity() {
     private fun drive(flow: UssdFlow) {
         // Driver sweeps leftover dialogs and drives the menu; the activity dials, because the
         // USSD dialog only launches from a foreground app (OxygenOS blocks it otherwise).
-        val sim = simId()
+        val sim = simId(flow.provider)
         // Root unless only Shizuku works; a backend that has gone since ends the session as not started.
         UssdDriver.start(this, flow, backend() ?: Backend.Root) {
             withContext(Dispatchers.Main) {
                 // Left while the driver got ready: nothing to dial for (the driver checks this too).
                 if (!UssdSession.isActive) return@withContext
                 runCatching {
-                    startActivity(Dialer.callIntent(this@MainActivity, sim))
+                    startActivity(Dialer.callIntent(this@MainActivity, sim, flow.provider.code))
                 }.onFailure {
                     UssdSession.clear()
-                    if (stack.lastOrNull() == Screen.Running) replaceTop(Screen.Result(flow, Outcome.Failed("Couldn't dial *247#. Check your SIM and phone permissions, then try again.", pinSent = false, fromBkash = false)))
+                    if (stack.lastOrNull() == Screen.Running) replaceTop(Screen.Result(flow, Outcome.Failed("Couldn't dial ${flow.provider.code}. Check your SIM and phone permissions, then try again.", pinSent = false, fromBkash = false)))
                 }
             }
         }
@@ -657,11 +672,12 @@ class MainActivity : FragmentActivity() {
             // A payment that went through waits for the step list to finish ticking off (see StepReplay).
             if (state is RunState.Finished && stack.lastOrNull() == Screen.Running && StepReplay.caughtUp(s, replayed)) {
                 PinEntry.reset() // digits typed before a failure while walking the menu
-                // bKash refused the saved One Tap PIN: the result asks the user what to do with it.
+                // The provider refused the saved One Tap PIN: the result asks the user what to do with it.
                 val o = state.outcome
+                val p = s.flow.provider
                 if (OneTap.usedThisRun) {
                     val wrong = o is Outcome.Failed && o.pinSent && OneTap.isWrongPin(o.message)
-                    if (wrong) OneTap.suspect(this@MainActivity, true) else if (o is Outcome.Success) OneTap.suspect(this@MainActivity, false)
+                    if (wrong) OneTap.suspect(this@MainActivity, true, p) else if (o is Outcome.Success) OneTap.suspect(this@MainActivity, false, p)
                     OneTap.wrongPin.value = wrong
                 }
                 showResult(s.flow, state.outcome)
@@ -674,11 +690,12 @@ class MainActivity : FragmentActivity() {
         // One Tap: the fingerprint sheet opens by itself as the PIN screen comes up, once per run.
         LaunchedEffect(session?.flow, stack.lastOrNull()) {
             val s = session ?: return@LaunchedEffect
-            if (stack.lastOrNull() == Screen.Running && askedFor != runId && OneTap.saved.value) {
+            val p = s.flow.provider
+            if (stack.lastOrNull() == Screen.Running && askedFor != runId && OneTap.saved(p).value) {
                 askedFor = runId
-                // bKash refused this PIN last time: no sheet by itself, another wrong PIN brings its lock closer.
-                if (OneTap.suspect.value) {
-                    OneTap.pinNotice.value = "bKash didn't accept your saved PIN last time. Type it here, or change it in One Tap from the top-right menu."
+                // Refused this PIN last time: no sheet by itself, another wrong PIN brings a lock closer.
+                if (OneTap.suspect(p).value) {
+                    OneTap.pinNotice.value = "${p.label} didn't accept your saved PIN last time. Type it here, or change it in One Tap from the top-right menu."
                 } else {
                     payWithFingerprint(s.flow, settle = 350)
                 }
@@ -751,28 +768,31 @@ class MainActivity : FragmentActivity() {
                   onCancel = { sharing = false },
               )
               if (offering && stack.lastOrNull() == Screen.Home) OneTapOfferSheet(
-                  onSetUp = { offering = false; push(Screen.OneTap()) },
+                  provider = selectedProvider,
+                  onSetUp = { offering = false; push(Screen.OneTap(provider = selectedProvider)) },
                   onLater = {
                       offering = false
                       Toast.makeText(this, "You can turn on One Tap any time from the top-right menu.", Toast.LENGTH_LONG).show()
                   },
               )
               HomeScreen(
+                provider = selectedProvider,
+                onSelectProvider = { selectedProvider = it; prefs.provider = it; setupTick++ },
                 sims = fake?.sims ?: Dialer.sims(this),
-                simId = if (fake != null) fake.simId else setupTick.let { simId() }, // re-read after a SIM change
-                onSelectSim = { prefs.simSubscriptionId = it; setupTick++ },
+                simId = if (fake != null) fake.simId else setupTick.let { simId(selectedProvider) }, // re-read after a SIM change
+                onSelectSim = { prefs.setSimSubscriptionId(selectedProvider, it); setupTick++ },
                 setupDone = fake?.setupDone ?: setupTick.let { ready() }, // re-read once a slow root check ends
                 keyboardOff = fake?.keyboardOff ?: setupTick.let { keyboardOff() },
                 onFixKeyboard = { runCatching { startActivity(Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)) } },
-                onPay = { push(Screen.Scan(FlowKind.Payment)) },
-                onSend = { push(Screen.Number(FlowKind.SendMoney, "", null)) },
-                onCashOut = { push(Screen.Number(FlowKind.CashOut, "", null)) },
-                onBalance = { start(Flows.balance()) },
-                onRecharge = { push(Screen.Recharge) },
+                onPay = { push(Screen.Scan(FlowKind.Payment, selectedProvider)) },
+                onSend = { push(Screen.Number(FlowKind.SendMoney, "", null, provider = selectedProvider)) },
+                onCashOut = { push(Screen.Number(FlowKind.CashOut, "", null, provider = selectedProvider)) },
+                onBalance = { start(Flows.balance(selectedProvider)) },
+                onRecharge = { push(Screen.Recharge(selectedProvider)) },
                 onHistory = { push(Screen.History) },
                 onSetup = { push(Screen.Setup(then = null)) },
                 onRedoSetup = { push(Screen.Setup(then = null, fromStart = true)) },
-                onOneTap = { push(Screen.OneTap()) },
+                onOneTap = { push(Screen.OneTap(provider = selectedProvider)) },
                 // A Play install comes in parts that can't be sent as one file: that build shares its store link.
                 onShare = { if (BuildConfig.PLAY) shareLink() else sharing = true },
                 onAbout = { push(Screen.About) },
@@ -789,10 +809,10 @@ class MainActivity : FragmentActivity() {
             is Screen.Scan -> ScanScreen(
                 onRead = { read ->
                     pop()
-                    val next = Screen.Number(screen.kind, read.number.orEmpty(), read.crop, read.groups)
+                    val next = Screen.Number(screen.kind, read.number.orEmpty(), read.crop, read.groups, screen.provider)
                     if ((stack.last() as? Screen.Number)?.kind == screen.kind) replaceTop(next) else push(next)
                 },
-                onTypeInstead = { replaceTop(Screen.Number(screen.kind, "", null)) },
+                onTypeInstead = { replaceTop(Screen.Number(screen.kind, "", null, provider = screen.provider)) },
                 onBack = ::pop,
             )
             is Screen.Number -> NumberScreen(
@@ -800,16 +820,17 @@ class MainActivity : FragmentActivity() {
                 initial = screen.number,
                 crop = screen.crop,
                 groups = screen.groups,
-                onScan = { push(Screen.Scan(screen.kind)) },
-                onContinue = { number, reference -> push(Screen.Amount(screen.kind, number, screen.groups, reference)) },
+                onScan = { push(Screen.Scan(screen.kind, screen.provider)) },
+                onContinue = { number, reference -> push(Screen.Amount(screen.kind, number, screen.groups, reference, provider = screen.provider)) },
                 onBack = ::pop,
+                provider = screen.provider,
             )
-            Screen.Recharge -> RechargeNumberScreen(
+            is Screen.Recharge -> RechargeNumberScreen(
                 sims = Dialer.sims(this),
                 simNumber = prefs::simNumber,
                 onSaveSimNumber = { id, number -> if (number == null) prefs.forgetSimNumber(id) else prefs.setSimNumber(id, number) },
                 onContinue = { number, operator, postpaid ->
-                    push(Screen.Amount(FlowKind.Recharge, number, operator = operator, postpaid = postpaid))
+                    push(Screen.Amount(FlowKind.Recharge, number, operator = operator, postpaid = postpaid, provider = screen.provider))
                 },
                 onBack = ::pop,
             )
@@ -838,12 +859,12 @@ class MainActivity : FragmentActivity() {
                 onPay = { amount ->
                     start(
                         when (screen.kind) {
-                            FlowKind.Payment -> Flows.payment(screen.number, amount, screen.reference)
-                            FlowKind.SendMoney -> Flows.sendMoney(screen.number, amount, screen.reference)
-                            FlowKind.CashOut -> Flows.cashOut(screen.number, amount)
-                            FlowKind.Balance -> Flows.balance()
+                            FlowKind.Payment -> Flows.payment(screen.number, amount, screen.reference, screen.provider)
+                            FlowKind.SendMoney -> Flows.sendMoney(screen.number, amount, screen.reference, screen.provider)
+                            FlowKind.CashOut -> Flows.cashOut(screen.number, amount, screen.provider)
+                            FlowKind.Balance -> Flows.balance(screen.provider)
                             FlowKind.Recharge -> Flows.recharge(
-                                screen.number, amount, screen.operator ?: Operator.Grameenphone, screen.postpaid,
+                                screen.number, amount, screen.operator ?: Operator.Grameenphone, screen.postpaid, screen.provider,
                             )
                         }.copy(groups = screen.groups),
                     )
@@ -852,12 +873,13 @@ class MainActivity : FragmentActivity() {
                 onCancel = ::home,
                 operator = screen.operator,
                 postpaid = screen.postpaid,
+                provider = screen.provider,
             )
             // The same screen the cover shows over the phone's dialogs; seen here if the cover can't be drawn.
             Screen.Running -> RunOverlay()
             is Screen.Result -> {
               val wrongPin by OneTap.wrongPin.collectAsState()
-              // Let the result land first: bKash's last dialog closes and the cover fades, then the sheet rises.
+              // Let the result land first: the last dialog closes and the cover fades, then the sheet rises.
               var settled by remember { mutableStateOf(false) }
               LaunchedEffect(wrongPin) {
                   if (!wrongPin) return@LaunchedEffect
@@ -868,15 +890,16 @@ class MainActivity : FragmentActivity() {
               }
               // Only while this result is the screen: not over Home, after Done, as it slides away.
               if (wrongPin && settled && stack.lastOrNull() == screen) WrongPinSheet(
-                  onChange = { OneTap.wrongPin.value = false; home(); push(Screen.OneTap(change = true)) },
-                  onRemove = { OneTap.wrongPin.value = false; OneTap.forget(this) },
+                  provider = screen.flow.provider,
+                  onChange = { OneTap.wrongPin.value = false; home(); push(Screen.OneTap(change = true, provider = screen.flow.provider)) },
+                  onRemove = { OneTap.wrongPin.value = false; OneTap.forget(this, screen.flow.provider) },
                   onKeep = { OneTap.wrongPin.value = false },
               )
               ResultScreen(
                 flow = screen.flow,
                 outcome = screen.outcome,
                 onRetry = { pop(); start(screen.flow) },
-                onCheckBalance = { home(); start(Flows.balance()) },
+                onCheckBalance = { home(); start(Flows.balance(screen.flow.provider)) },
                 onDone = ::home,
                 wave = screen.wave,
                 waveFrom = waveFrom,
@@ -886,6 +909,7 @@ class MainActivity : FragmentActivity() {
             is Screen.Setup -> SetupScreen(
                 prefs = prefs,
                 fromStart = screen.fromStart,
+                needNagad = screen.then?.provider == Provider.Nagad,
                 rootOk = rootOk,
                 shizukuOk = shizukuOk,
                 a11yOk = a11yOk,
@@ -910,7 +934,12 @@ class MainActivity : FragmentActivity() {
             )
             Screen.About -> AboutScreen(onBack = ::pop)
             Screen.Updates -> UpdatesScreen(onBack = ::pop)
-            is Screen.OneTap -> OneTapScreen(guided = setupTick.let { inUse() } == Method.Guided, change = screen.change, onBack = ::pop)
+            is Screen.OneTap -> OneTapScreen(
+                guided = setupTick.let { inUse() } == Method.Guided,
+                change = screen.change,
+                onBack = ::pop,
+                initialProvider = screen.provider,
+            )
         }
     }
 

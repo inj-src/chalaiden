@@ -88,6 +88,7 @@ import com.chalaiden.app.ui.theme.tokens
 import com.chalaiden.app.ussd.FlowKind
 import com.chalaiden.app.ussd.Flows
 import com.chalaiden.app.ussd.Operator
+import com.chalaiden.app.ussd.Provider
 
 /**
  * Confirm or type the recipient number. When it came from the camera, the crop sits on top
@@ -102,6 +103,7 @@ fun NumberScreen(
     onScan: (() -> Unit)?,
     onContinue: (number: String, reference: String) -> Unit,
     onBack: () -> Unit,
+    provider: Provider = Provider.Bkash,
 ) {
     val t = tokens
     // Asked with the number, not the amount: bKash's cash out menu has no reference step.
@@ -123,8 +125,8 @@ fun NumberScreen(
     Column(Modifier.fillMaxSize().background(t.bg).systemBarsPadding().imePadding()) {
         TopBar(
             when (kind) {
-                FlowKind.Payment -> "Shop's bKash number"
-                FlowKind.CashOut -> "Agent's bKash number"
+                FlowKind.Payment -> "Shop's ${provider.label} number"
+                FlowKind.CashOut -> "Agent's ${provider.label} number"
                 else -> "Send money"
             },
             onBack,
@@ -257,12 +259,13 @@ fun AmountScreen(
     onCancel: () -> Unit,
     operator: Operator? = null,
     postpaid: Boolean = false,
+    provider: Provider = Provider.Bkash,
 ) {
     val t = tokens
     var amount by rememberSaveable { mutableStateOf("") }
     // The amount as typed, while the cash out charge is added on top of it; null otherwise.
     var base by rememberSaveable { mutableStateOf<String?>(null) }
-    val bp by Charges.cashOutBp.collectAsState()
+    val bp by Charges.cashOutBp(provider).collectAsState()
     val value = amount.toLongOrNull() ?: 0
     val verb = when (kind) {
         FlowKind.Payment -> "Pay"

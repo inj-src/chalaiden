@@ -12,8 +12,8 @@ android {
         applicationId = "com.chalaiden.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.2.1"
+        versionCode = 6
+        versionName = "0.3.0"
         // ML Kit's bundled OCR ships a ~11MB native engine per ABI. Phones are ARM; the x86 copies only serve
         // emulators and cost ~22MB, so they are left out. (An x86 emulator can't install this build.)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

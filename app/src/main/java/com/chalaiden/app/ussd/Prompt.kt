@@ -4,8 +4,9 @@ package com.chalaiden.app.ussd
 object Prompt {
     // "4 Payment", "0. Main Menu", "2 - No", and "9.My bKash" with no space (Banglalink, vivo V2445A, 2026-11-12)
     private val menuLine = Regex("""^(\d{1,2})(?:\s*[.):-]\s*|\s+)(\S.*)$""")
-    private val keyValue = Regex("""^([A-Za-z][A-Za-z ]{1,24}):\s*(.+)$""")
-    private val trxId = Regex("""TrxID[:\s]*([A-Z0-9]{6,})""", RegexOption.IGNORE_CASE)
+    // "Merchant A/C", "Mobile No." (Nagad's wording) as well as bKash's plain words.
+    private val keyValue = Regex("""^([A-Za-z][A-Za-z /.]{1,24}):\s*(.+)$""")
+    private val trxId = Regex("""(?:TrxID|TxnID)[:\s]*([A-Z0-9]{6,})""", RegexOption.IGNORE_CASE)
 
     /**
      * The phone app's wait between exchanges, not a message from bKash. Stock Android and OxygenOS say
@@ -57,10 +58,15 @@ object Prompt {
             .map { it.groupValues[1].trim() to it.groupValues[2].trim() }
 
     private val balance = Regex("""(Current|Available) balance\s*Tk\.?\s*([\d,]+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+    private val singleBalance = Regex("""balance(?:\s+is)?[:\s]*Tk\.?\s*([\d,]+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
 
-    /** "Current" → "3,299.05", "Available" → "3,299.05" from a balance reply. */
-    fun balances(text: String): Map<String, String> =
-        balance.findAll(text).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+    /** "Current" → "3,299.05", "Available" → "3,299.05" from a balance reply (bKash or Nagad). */
+    fun balances(text: String): Map<String, String> {
+        val named = balance.findAll(text).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+        if (named.isNotEmpty()) return named
+        val single = singleBalance.find(text)?.groupValues?.get(1) ?: return emptyMap()
+        return mapOf("current" to single)
+    }
 
     fun trxId(text: String): String? = trxId.find(text)?.groupValues?.get(1)
 }

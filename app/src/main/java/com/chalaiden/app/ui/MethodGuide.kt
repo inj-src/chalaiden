@@ -367,7 +367,7 @@ private fun accessibilityPages(context: Context, on: Boolean) = buildList {
         title = "Switch on Chalaiden",
         body = "In Settings › Accessibility, find Chalaiden (it may be under Downloaded apps or Installed apps) " +
             "and turn it on. Android will warn that it can see your screen, but Chalaiden only reads bKash's " +
-            "*247# menu, and only while you pay or check your balance.",
+            "*247# and Nagad's *167# menus, and only while you pay or check your balance.",
         art = { AccessibilityArt() },
         done = on,
         action = GuideAction("Open Accessibility settings") { A11yConsent.openSettings(context) },

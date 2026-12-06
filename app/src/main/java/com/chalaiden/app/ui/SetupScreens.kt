@@ -93,6 +93,7 @@ import com.chalaiden.app.ussd.Dialer
 import com.chalaiden.app.ussd.GUIDED_MODE
 import com.chalaiden.app.ussd.Method
 import com.chalaiden.app.ussd.Prefs
+import com.chalaiden.app.ussd.Provider
 import com.chalaiden.app.ussd.ShizukuAccess
 import com.chalaiden.app.ussd.Sim
 import kotlinx.coroutines.launch
@@ -113,6 +114,8 @@ fun SetupScreen(
     prefs: Prefs,
     /** Opened from the menu: the steps from the first, even when they're all done. */
     fromStart: Boolean = false,
+    /** Opened for a Nagad payment: on a two-SIM phone, its SIM must be picked. Otherwise Nagad's is optional. */
+    needNagad: Boolean = false,
     rootOk: Boolean,
     shizukuOk: Boolean,
     /** Chalaiden's accessibility service is on (the Accessibility method). */
@@ -140,8 +143,19 @@ fun SetupScreen(
 
     val phoneOk = remember(tick) { Dialer.hasPermissions(context) }
     val sims = remember(tick) { Dialer.sims(context) }
-    var simId by remember(tick) { mutableStateOf(prefs.simSubscriptionId?.takeIf { id -> sims.any { it.subscriptionId == id } }) }
-    if (simId == null && sims.size == 1) { simId = sims.first().subscriptionId; prefs.simSubscriptionId = simId }
+    var bkashSimId by remember(tick) {
+        mutableStateOf(prefs.savedSimSubscriptionId(Provider.Bkash)?.takeIf { id -> sims.any { it.subscriptionId == id } })
+    }
+    var nagadSimId by remember(tick) {
+        mutableStateOf(prefs.savedSimSubscriptionId(Provider.Nagad)?.takeIf { id -> sims.any { it.subscriptionId == id } })
+    }
+    if (sims.size == 1) {
+        val only = sims.first().subscriptionId
+        if (bkashSimId == null) { bkashSimId = only; prefs.setSimSubscriptionId(Provider.Bkash, only) }
+        if (nagadSimId == null) { nagadSimId = only; prefs.setSimSubscriptionId(Provider.Nagad, only) }
+    }
+    // Many users have only bKash: Nagad's SIM is asked for only when Nagad is about to be used.
+    val simsReady = bkashSimId != null && (sims.size <= 1 || nagadSimId != null || !needNagad)
     val canFloat = remember(tick) { Settings.canDrawOverlays(context) }
     val keyboardOn = remember(tick) { ChalaidenKeyboard.isEnabled(context) }
     // Android stops showing its prompt after the second "Don't allow"; then only Settings can grant it.
@@ -151,7 +165,7 @@ fun SetupScreen(
 
     val pager = rememberPagerState(initialPage = when {
         fromStart || !phoneOk -> PHONE
-        simId == null -> SIM
+        !simsReady -> SIM
         else -> WAY
     }) { STEPS }
     val scope = rememberCoroutineScope()
@@ -180,7 +194,14 @@ fun SetupScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 when (page) {
                     PHONE -> PhoneStep(phoneOk)
-                    SIM -> SimStep(phoneOk, sims, simId) { simId = it; prefs.simSubscriptionId = it }
+                    SIM -> SimStep(
+                        phoneOk = phoneOk,
+                        sims = sims,
+                        bkashSimId = bkashSimId,
+                        nagadSimId = nagadSimId,
+                        onPickBkash = { bkashSimId = it; prefs.setSimSubscriptionId(Provider.Bkash, it) },
+                        onPickNagad = { nagadSimId = it; prefs.setSimSubscriptionId(Provider.Nagad, it) },
+                    )
                     else -> Crossfade(advanced, label = "way") { more ->
                         Column {
                             if (more) {
@@ -212,7 +233,7 @@ fun SetupScreen(
         val finish = {
             when {
                 !phoneOk -> go(PHONE)
-                simId == null -> go(SIM)
+                !simsReady -> go(SIM)
                 else -> onDone()
             }
         }
@@ -296,7 +317,7 @@ fun SetupScreen(
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val p = primary
             if (p != null) {
-                PrimaryButton(p.first, enabled = pager.currentPage != SIM || simId != null, onClick = p.second)
+                PrimaryButton(p.first, enabled = pager.currentPage != SIM || simsReady, onClick = p.second)
             } else {
                 PrimaryButton("Pick one", enabled = false) {}
             }
@@ -329,8 +350,8 @@ private fun StepHeading(title: String, body: String, bodyColor: Color = tokens.i
 private fun PhoneStep(phoneOk: Boolean) {
     val t = tokens
     StepHeading(
-        "Let Chalaiden open bKash",
-        "Chalaiden dials *247# for you and checks which SIMs your phone has. It never makes other calls.",
+        "Let Chalaiden open bKash & Nagad",
+        "Chalaiden dials *247# and *167# for you and checks which SIMs your phone has. It never makes other calls.",
     )
     PhoneAccessArt()
     AnimatedVisibility(phoneOk, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -343,36 +364,70 @@ private fun PhoneStep(phoneOk: Boolean) {
 }
 
 @Composable
-private fun SimStep(phoneOk: Boolean, sims: List<Sim>, simId: Int?, onPick: (Int) -> Unit) {
+private fun SimStep(
+    phoneOk: Boolean,
+    sims: List<Sim>,
+    bkashSimId: Int?,
+    nagadSimId: Int?,
+    onPickBkash: (Int) -> Unit,
+    onPickNagad: (Int) -> Unit,
+) {
     val t = tokens
     when {
-        !phoneOk -> StepHeading("Which SIM is bKash on?", "Allow phone access first, so Chalaiden can see your SIMs.")
-        sims.isEmpty() -> StepHeading("Which SIM is bKash on?", "No SIM found. Insert your bKash SIM.", bodyColor = t.error)
-        sims.size == 1 -> StepHeading("Your bKash SIM", "Your phone has one SIM, so Chalaiden dials *247# on it.")
-        else -> StepHeading("Which SIM is bKash on?", "Chalaiden dials *247# on the SIM you pick. You can change it on the home screen.")
+        !phoneOk -> StepHeading("Which SIMs do you use?", "Allow phone access first, so Chalaiden can see your SIMs.")
+        sims.isEmpty() -> StepHeading("Which SIMs do you use?", "No SIM found. Insert your SIM card.", bodyColor = t.error)
+        sims.size == 1 -> StepHeading("Your SIM", "Your phone has one SIM, so Chalaiden dials *247# and *167# on it.")
+        else -> StepHeading("Pick your SIMs", "Choose which SIM has bKash, and which has Nagad if you use it. You can change them any time on the home screen.")
     }
+    if (sims.size <= 1) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            sims.forEach { sim ->
+                SimTile(sim, sim.subscriptionId == bkashSimId, compact = false, Modifier.weight(1f)) {
+                    onPickBkash(sim.subscriptionId)
+                    onPickNagad(sim.subscriptionId)
+                }
+            }
+        }
+        return
+    }
+    Text("bKash (*247#)", style = Type.button, color = t.ink)
+    Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        sims.forEach { sim -> SimTile(sim, sim.subscriptionId == simId, Modifier.weight(1f)) { onPick(sim.subscriptionId) } }
+        sims.forEach { sim ->
+            SimTile(sim, sim.subscriptionId == bkashSimId, compact = true, Modifier.weight(1f)) {
+                onPickBkash(sim.subscriptionId)
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    Text(if (nagadSimId == null) "Nagad (*167#), if you use it" else "Nagad (*167#)", style = Type.button, color = t.ink)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        sims.forEach { sim ->
+            SimTile(sim, sim.subscriptionId == nagadSimId, compact = true, Modifier.weight(1f)) {
+                onPickNagad(sim.subscriptionId)
+            }
+        }
     }
 }
 
-/** A SIM as a card: its slot and network, ticked when it's the bKash one. */
+/** A SIM as a card: its slot and network, ticked when selected for the account. */
 @Composable
-private fun SimTile(sim: Sim, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SimTile(sim: Sim, selected: Boolean, compact: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val t = tokens
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier.clip(shape).background(t.surface)
             .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
-            .padding(18.dp),
+            .padding(if (compact) 14.dp else 18.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            SimMark(sim, fallbackTint = if (selected) t.ink else t.inkSoft, modifier = Modifier.size(36.dp))
+            SimMark(sim, fallbackTint = if (selected) t.ink else t.inkSoft, modifier = Modifier.size(if (compact) 28.dp else 36.dp))
             Spacer(Modifier.weight(1f))
             Radio(selected)
         }
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(if (compact) 14.dp else 36.dp))
         Text("SIM ${sim.slot + 1}", style = Type.label, color = t.inkSoft)
         Text(sim.carrier, style = Type.title, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -387,19 +442,19 @@ private fun AutomaticStep(a11yOk: Boolean, inUse: Method?, onHelp: () -> Unit) {
     val t = tokens
     if (a11yOk) {
         AllSet(
-            if (inUse == Method.Accessibility) "Chalaiden answers bKash for you on this phone. You only type your PIN."
+            if (inUse == Method.Accessibility) "Chalaiden answers bKash and Nagad for you on this phone. You only type your PIN."
             else "Automatic is ready. Tap Use Automatic to switch to it.",
         )
         return
     }
     StepHeading(
-        "Let Chalaiden answer bKash for you",
-        "Chalaiden handles bKash's *247# menu for you. You only type your PIN.",
+        "Let Chalaiden answer for you",
+        "Chalaiden handles bKash (*247#) and Nagad (*167#) menus for you. You only type your PIN.",
     )
     AccessibilityArt()
     Spacer(Modifier.height(20.dp))
     Text(
-        "Turn on Chalaiden once in your phone's Accessibility settings. It only reads the phone's bKash menu.",
+        "Turn on Chalaiden once in your phone's Accessibility settings. It only reads the phone's USSD menu.",
         style = Type.label.copy(lineHeight = 20.sp), color = t.inkSoft,
     )
     Text(

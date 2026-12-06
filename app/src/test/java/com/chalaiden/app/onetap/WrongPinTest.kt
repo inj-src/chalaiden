@@ -14,6 +14,8 @@ class WrongPinTest {
         assertTrue(OneTap.isWrongPin("Wrong PIN. Please try again"))
         assertTrue(OneTap.isWrongPin("Invalid Mobile PIN"))
         assertTrue(OneTap.isWrongPin("PIN mismatch"))
+        assertTrue(OneTap.isWrongPin("Invalid Nagad PIN"))
+        assertTrue(OneTap.isWrongPin("Wrong Menu PIN"))
     }
 
     @Test fun refusalsThatSayNothingAboutThePin() {

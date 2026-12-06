@@ -105,6 +105,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import com.chalaiden.app.R
 import com.chalaiden.app.ui.components.AppIcons
 import com.chalaiden.app.ui.components.SimMark
@@ -112,10 +114,13 @@ import com.chalaiden.app.ui.components.ActionTile
 import com.chalaiden.app.ui.components.ActionSquare
 import com.chalaiden.app.ui.theme.Type
 import com.chalaiden.app.ui.theme.tokens
+import com.chalaiden.app.ussd.Provider
 import com.chalaiden.app.ussd.Sim
 
 @Composable
 fun HomeScreen(
+    provider: Provider = Provider.Bkash,
+    onSelectProvider: (Provider) -> Unit = {},
     sims: List<Sim>,
     simId: Int?,
     onSelectSim: (Int) -> Unit,
@@ -194,7 +199,7 @@ fun HomeScreen(
                     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                         val active = pager.settledPage == page
                         when (HomeDesign.entries[page]) {
-                            HomeDesign.Chat -> ChatDesign(active)
+                            HomeDesign.Chat -> ChatDesign(active, provider)
                             HomeDesign.BigType -> BigTypeDesign(active)
                         }
                     }
@@ -211,10 +216,12 @@ fun HomeScreen(
 
             Column(Modifier.padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(12.dp))
-                // One SIM needs no choosing, so nothing is shown. With more, a pill shows which one bKash is
-                // dialled on; a tap moves to the next.
+                ProviderToggle(provider, onSelectProvider)
+                Spacer(Modifier.height(12.dp))
+                // One SIM needs no choosing, so nothing is shown. With more, a pill shows which one the selected
+                // service is dialled on; a tap moves to the next.
                 if (sims.size > 1) {
-                    SimPill(sims, simId, onSelectSim)
+                    SimPill(provider, sims, simId, onSelectSim)
                     Spacer(Modifier.height(16.dp))
                 }
                 // The two used most as large blocks, right under the brand. Pay opens the scanner, which can switch to typing the number.
@@ -242,7 +249,7 @@ fun HomeScreen(
                 // Under the actions, not over them: it doesn't push what the user came for down the screen.
                 if (!setupDone) {
                     Spacer(Modifier.height(16.dp))
-                    Callout(t.accent, "Finish setup", "So Chalaiden can answer bKash for you", onSetup)
+                    Callout(t.accent, "Finish setup", "So Chalaiden can answer ${provider.label} for you", onSetup)
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -292,7 +299,7 @@ private val Bounce = spring<Float>(dampingRatio = 0.6f, stiffness = 500f)
  * pops in.
  */
 @Composable
-private fun ChatDesign(active: Boolean) {
+private fun ChatDesign(active: Boolean, provider: Provider) {
     val t = tokens
     val first = remember { Animatable(0f) }
     val second = remember { Animatable(0f) }
@@ -324,7 +331,7 @@ private fun ChatDesign(active: Boolean) {
         Column(Modifier.fillMaxWidth().heightIn(min = wordmark), verticalArrangement = Arrangement.Bottom) {
             // Every bubble is laid out from the start, so nothing shifts as they arrive.
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Asked("bKash e taka pathabo, data nai, app o nai…", RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)) { first.value }
+                Asked("${provider.label} e taka pathabo, data nai, app o nai…", RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)) { first.value }
                 Asked("ki korbo?", RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp)) { second.value }
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.Bottom) {
@@ -499,35 +506,57 @@ private fun Callout(dot: androidx.compose.ui.graphics.Color, title: String, deta
 }
 
 @Composable
-private fun SimPill(sims: List<Sim>, simId: Int?, onSelect: (Int) -> Unit) {
+private fun ProviderToggle(selected: Provider, onSelect: (Provider) -> Unit) {
+    val t = tokens
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(t.surface).padding(4.dp).selectableGroup()) {
+        Provider.entries.forEach { p ->
+            val on = selected == p
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(50))
+                    .background(if (on) t.ink else t.surface)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(p) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(p.label, style = Type.button, color = if (on) t.bg else t.inkSoft, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimPill(provider: Provider, sims: List<Sim>, simId: Int?, onSelect: (Int) -> Unit) {
     val t = tokens
     val current = sims.firstOrNull { it.subscriptionId == simId }
     val next = sims[(sims.indexOf(current) + 1).mod(sims.size)]
     Row(
         // At least 56dp, and taller when the text is: a fixed height would cut large text off.
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(50)).background(t.surface)
-            .clickable(role = Role.Button, onClickLabel = "Use ${simName(next)}") { onSelect(next.subscriptionId) }
+            .clickable(role = Role.Button, onClickLabel = "Use ${simName(next)} for ${provider.label}") { onSelect(next.subscriptionId) }
             .padding(start = 18.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SimMark(current, fallbackTint = t.inkSoft, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         AnimatedContent(
-            targetState = current,
+            targetState = provider to current,
             transitionSpec = {
                 (fadeIn(tween(220, delayMillis = 60)) + slideInVertically(tween(280)) { it / 2 })
                     .togetherWith(fadeOut(tween(120)) + slideOutVertically(tween(280)) { -it / 2 })
             },
             label = "sim",
             modifier = Modifier.weight(1f),
-        ) { sim ->
+        ) { (p, sim) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(sim?.let { "SIM ${it.slot + 1}" } ?: "Choose a SIM", style = Type.button, color = t.ink, maxLines = 1, softWrap = false)
+                Text(
+                    sim?.let { "${p.label} · SIM ${it.slot + 1}" } ?: "Choose ${p.label} SIM",
+                    style = Type.button, color = t.ink, maxLines = 1, softWrap = false,
+                )
                 sim?.let(::carrierOf)?.let {
                     Text(" · $it", style = Type.body, color = t.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+        Spacer(Modifier.width(8.dp))
         Text("Change", style = Type.label.copy(fontWeight = FontWeight.SemiBold), color = t.ink)
     }
 }
