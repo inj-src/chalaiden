@@ -780,6 +780,7 @@ class MainActivity : FragmentActivity() {
                 onSelectProvider = { selectedProvider = it; prefs.provider = it; setupTick++ },
                 sims = fake?.sims ?: Dialer.sims(this),
                 simId = if (fake != null) fake.simId else setupTick.let { simId(selectedProvider) }, // re-read after a SIM change
+                simIdFor = { p -> if (fake != null) fake.simId.takeIf { p == selectedProvider } else setupTick.let { simId(p) } },
                 onSelectSim = { prefs.setSimSubscriptionId(selectedProvider, it); setupTick++ },
                 setupDone = fake?.setupDone ?: setupTick.let { ready() }, // re-read once a slow root check ends
                 keyboardOff = fake?.keyboardOff ?: setupTick.let { keyboardOff() },
