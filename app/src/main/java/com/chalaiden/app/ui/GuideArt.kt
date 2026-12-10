@@ -684,6 +684,7 @@ private fun ShizukuIcon(size: Int) {
 private fun ChalaidenTile(size: Int) {
     val t = tokens
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 4).dp)).background(t.raised), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.logo_mark), null, Modifier.size((size * 0.6f).dp))
+        // Nudged right so the c, not the c and dot together, is centred, as on the launcher icon.
+        Image(painterResource(R.drawable.logo_mark), null, Modifier.offset(x = (size * 0.036f).dp).size((size * 0.6f).dp))
     }
 }
