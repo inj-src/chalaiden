@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.chalaiden.app.R
 import com.chalaiden.app.ui.components.AppIcons
 import com.chalaiden.app.ui.components.SimMark
+import com.chalaiden.app.ui.components.selectedOutline
 import com.chalaiden.app.ui.theme.Type
 import com.chalaiden.app.ui.theme.tokens
 import com.chalaiden.app.ussd.Provider
@@ -195,7 +196,7 @@ private fun ChoiceRow(title: String, detail: String?, selected: Boolean, avatar:
     val shape = RoundedCornerShape(20.dp)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(t.raised)
-            .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
+            .selectedOutline(selected, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
