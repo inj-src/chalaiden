@@ -86,6 +86,7 @@ import com.chalaiden.app.R
 import com.chalaiden.app.keyboard.ChalaidenKeyboard
 import com.chalaiden.app.ui.components.AppIcons
 import com.chalaiden.app.ui.components.SimMark
+import com.chalaiden.app.ui.components.selectedOutline
 import com.chalaiden.app.ui.components.PrimaryButton
 import com.chalaiden.app.ui.components.TextAction
 import com.chalaiden.app.ui.theme.Type
@@ -441,7 +442,7 @@ private fun ServiceTile(provider: Provider, selected: Boolean, modifier: Modifie
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier.clip(shape).background(t.surface)
-            .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
+            .selectedOutline(selected, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
     ) {
@@ -468,7 +469,7 @@ private fun SimTile(
     val shape = RoundedCornerShape(20.dp)
     Column(
         modifier.clip(shape).background(t.surface)
-            .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
+            .selectedOutline(selected, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(if (compact) 14.dp else 18.dp),
     ) {
@@ -579,7 +580,7 @@ private fun WayRow(
     val shape = RoundedCornerShape(20.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(t.surface)
-            .border(2.dp, if (selected) t.ink else Color.Transparent, shape)
+            .selectedOutline(selected, shape)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(16.dp),
     ) {
@@ -624,7 +625,7 @@ private fun AppTile(icon: Int, size: Int) {
 
 /** A radio button: a ring, or an ink disc with a tick (a choice, not money, so not blue). */
 @Composable
-private fun Radio(selected: Boolean) {
+internal fun Radio(selected: Boolean) {
     val t = tokens
     if (selected) {
         Tick(22, fill = t.ink, mark = t.bg)
@@ -664,7 +665,7 @@ private fun AllSet(body: String) {
 }
 
 @Composable
-private fun Tick(size: Int, fill: Color = tokens.accent, mark: Color = tokens.onAccent) {
+internal fun Tick(size: Int, fill: Color = tokens.accent, mark: Color = tokens.onAccent) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
         Icon(AppIcons.Check, null, tint = mark, modifier = Modifier.size((size * 0.62f).dp))
     }

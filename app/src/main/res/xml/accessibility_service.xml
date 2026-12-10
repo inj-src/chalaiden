@@ -11,5 +11,4 @@
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:packageNames="com.android.phone"
-    android:settingsActivity="com.chalaiden.app.MainActivity"
-    android:summary="@string/accessibility_summary" />
+    android:settingsActivity="com.chalaiden.app.MainActivity" />

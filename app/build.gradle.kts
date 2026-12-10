@@ -12,8 +12,8 @@ android {
         applicationId = "com.chalaiden.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.1"
+        versionCode = 8
+        versionName = "0.3.2"
         // ML Kit's bundled OCR ships a ~11MB native engine per ABI. Phones are ARM; the x86 copies only serve
         // emulators and cost ~22MB, so they are left out. (An x86 emulator can't install this build.)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -51,6 +51,13 @@ android {
     }
 
     buildTypes {
+        // Debug builds are signed with the debug key, so they get their own package and install beside the
+        // release instead of over it (Android won't update an app with a different key). The class names
+        // stay com.chalaiden.app.*, so adb component names need the full form, e.g.
+        // com.chalaiden.app.debug/com.chalaiden.app.MainActivity.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true

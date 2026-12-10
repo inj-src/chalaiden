@@ -2,9 +2,12 @@
 <!-- Themed-icon version of the launcher mark: same shapes, one colour (the launcher tints it). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="7.875" android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M60.975,45.063 A13.359,13.359 0 1,0 60.975,62.937" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M68.906,49.5 a4.5,4.5 0 1,1 0,9 a4.5,4.5 0 1,1 0,-9 z" />
+    <!-- The c's circle is centred on the canvas (its centre is x 51.05 before the shift); the dot sits off to the right. -->
+    <group android:translateX="2.954">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="7.875" android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M60.975,45.063 A13.359,13.359 0 1,0 60.975,62.937" />
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M68.906,49.5 a4.5,4.5 0 1,1 0,9 a4.5,4.5 0 1,1 0,-9 z" />
+    </group>
 </vector>

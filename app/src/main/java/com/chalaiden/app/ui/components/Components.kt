@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -185,6 +186,16 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 
     val down by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (down) pressed else 1f, tween(if (down) 120 else 200, easing = PressEase), label = "press")
     graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+/**
+ * The frame on a selected choice card (a service, a SIM, a way to answer). Soft ink, not full ink, so
+ * the tick carries "chosen" and the frame stays quieter than the screen's title; never blue, since blue
+ * means money here. Still at least 3:1 against [Tokens.surface] and [Tokens.raised] in both themes.
+ */
+fun Modifier.selectedOutline(selected: Boolean, shape: Shape): Modifier = composed {
+    val t = tokens
+    border(1.5.dp, if (selected) t.ink.copy(alpha = if (t.isDark) 0.38f else 0.5f) else Color.Transparent, shape)
 }
 
 /**

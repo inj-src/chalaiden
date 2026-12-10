@@ -89,11 +89,13 @@ never write the serial into a report.
 
 ### 0. Before the volunteer arrives
 
-Build the debug APK. Only debug builds write `files/driver.log` and allow `run-as`.
+Build the debug APK. Only debug builds write `files/driver.log` and allow `run-as`. The debug build is
+the package `com.chalaiden.app.debug` (shown as "Chalaiden Debug"), separate from the release, so the
+commands below name it.
 
 ```sh
 ./gradlew -q :app:testGithubDebugUnitTest :app:assembleGithubDebug
-# → app/build/outputs/apk/debug/app-debug.apk
+# → app/build/outputs/apk/github/debug/app-github-debug.apk
 ```
 
 Start a report from the template at the end of this file, saved as
@@ -180,7 +182,7 @@ Then try the helper against the same dialog. It's the exact code Accessibility, 
 started here as the adb shell user:
 
 ```sh
-APK=$(adb shell pm path com.chalaiden.app | cut -d: -f2 | tr -d '\r')
+APK=$(adb shell pm path com.chalaiden.app.debug | cut -d: -f2 | tr -d '\r')
 adb shell "(echo '{\"op\":\"look\"}'; sleep 1) | CLASSPATH=$APK app_process /system/bin com.chalaiden.app.helper.UiHelper" \
   | sed -E 's/[0-9]{4,}/####/g'
 # {"ready":true}
@@ -217,7 +219,7 @@ Never use the helper's `reply` op on a volunteer's phone. It types and **sends**
 Before each walk, clear the old trace. After each walk, read it.
 
 ```sh
-adb shell run-as com.chalaiden.app cat files/driver.log
+adb shell run-as com.chalaiden.app.debug cat files/driver.log
 ```
 
 `driver.log` lines look like `<ms> <Dialog> '<last line>' -> <Action> [<state>]`:
@@ -246,8 +248,8 @@ The walk itself: Home → **Balance** → tap one digit → wait about 10 s (wat
 Without touching the screen (debug build; needed on HyperOS, where adb can't tap):
 
 ```sh
-adb shell am start -n com.chalaiden.app/.MainActivity --es walk balance   # dials, stops at bKash's PIN prompt
-adb shell am start -n com.chalaiden.app/.MainActivity --es walk cancel    # closes it; no PIN is ever typed
+adb shell am start -n com.chalaiden.app.debug/com.chalaiden.app.MainActivity --es walk balance   # dials, stops at bKash's PIN prompt
+adb shell am start -n com.chalaiden.app.debug/com.chalaiden.app.MainActivity --es walk cancel    # closes it; no PIN is ever typed
 ```
  On
 the shell side, check that the dialog is gone (`mCurrentFocus` isn't `com.android.phone`) and that the
@@ -257,8 +259,8 @@ Choosing a method without going through Setup (debug build; save the old value f
 
 ```sh
 adb shell am force-stop com.chalaiden.app
-adb shell run-as com.chalaiden.app cat shared_prefs/chalaiden.xml | grep method      # SAVE
-adb shell "run-as com.chalaiden.app sed -i 's|<string name=\"method\">[A-Za-z]*</string>|<string name=\"method\">Accessibility</string>|' shared_prefs/chalaiden.xml"
+adb shell run-as com.chalaiden.app.debug cat shared_prefs/chalaiden.xml | grep method      # SAVE
+adb shell "run-as com.chalaiden.app.debug sed -i 's|<string name=\"method\">[A-Za-z]*</string>|<string name=\"method\">Accessibility</string>|' shared_prefs/chalaiden.xml"
 ```
 
 If there's no `method` line yet, choose the method in Setup instead (⋮ → Change method).
@@ -267,7 +269,7 @@ If there's no `method` line yet, choose the method in Setup instead (⋮ → Cha
 
 ```sh
 OLD=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')   # may be "null"
-NEW=com.chalaiden.app/com.chalaiden.app.ussd.ChalaidenAccessibility
+NEW=com.chalaiden.app.debug/com.chalaiden.app.ussd.ChalaidenAccessibility
 adb shell settings put secure enabled_accessibility_services "$( [ "$OLD" = null ] || [ -z "$OLD" ] && echo $NEW || echo "$OLD:$NEW")"
 adb shell settings put secure accessibility_enabled 1
 adb shell dumpsys accessibility | grep -A1 "Bound services"     # Chalaiden should be listed
@@ -299,7 +301,7 @@ Only on phones that are already rooted. Never root a volunteer's phone.
 **Guided**
 
 ```sh
-adb shell ime enable com.chalaiden.app/.keyboard.KeyboardService
+adb shell ime enable com.chalaiden.app.debug/com.chalaiden.app.keyboard.KeyboardService
 adb shell appops set com.chalaiden.app SYSTEM_ALERT_WINDOW allow
 ```
 
@@ -318,7 +320,7 @@ Put back everything you saved, then check it:
 
 ```sh
 adb shell settings put secure enabled_accessibility_services "$OLD"   # or: settings delete secure enabled_accessibility_services  (if it was null)
-adb shell ime disable com.chalaiden.app/.keyboard.KeyboardService      # if you enabled it
+adb shell ime disable com.chalaiden.app.debug/com.chalaiden.app.keyboard.KeyboardService      # if you enabled it
 adb shell ime set "<saved default_input_method>"
 adb shell appops set com.chalaiden.app SYSTEM_ALERT_WINDOW default    # if you allowed it
 adb uninstall com.chalaiden.app                                        # unless the volunteer keeps it
