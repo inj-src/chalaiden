@@ -625,7 +625,7 @@ private fun AppTile(icon: Int, size: Int) {
 
 /** A radio button: a ring, or an ink disc with a tick (a choice, not money, so not blue). */
 @Composable
-private fun Radio(selected: Boolean) {
+internal fun Radio(selected: Boolean) {
     val t = tokens
     if (selected) {
         Tick(22, fill = t.ink, mark = t.bg)
@@ -665,7 +665,7 @@ private fun AllSet(body: String) {
 }
 
 @Composable
-private fun Tick(size: Int, fill: Color = tokens.accent, mark: Color = tokens.onAccent) {
+internal fun Tick(size: Int, fill: Color = tokens.accent, mark: Color = tokens.onAccent) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
         Icon(AppIcons.Check, null, tint = mark, modifier = Modifier.size((size * 0.62f).dp))
     }

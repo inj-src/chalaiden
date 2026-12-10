@@ -207,10 +207,9 @@ private fun ChoiceRow(title: String, detail: String?, selected: Boolean, avatar:
             Text(title, style = Type.button, color = t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (detail != null) Text(detail, style = Type.label, color = t.inkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Icon(AppIcons.Check, contentDescription = null, tint = t.ink, modifier = Modifier.size(20.dp))
-        }
+        Spacer(Modifier.width(8.dp))
+        // The same radio as Setup's cards: a ring on every row, so the chosen one reads as a choice among them.
+        Radio(selected)
     }
 }
 
