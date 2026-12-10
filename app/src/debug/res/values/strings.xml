@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds install beside the release (package com.chalaiden.app.debug), so their names say which is which. -->
+<resources>
+    <string name="app_name">Chalaiden Debug</string>
+    <string name="keyboard_name">Chalaiden Debug</string>
+    <string name="accessibility_label">Chalaiden Debug</string>
+</resources>

@@ -51,6 +51,13 @@ android {
     }
 
     buildTypes {
+        // Debug builds are signed with the debug key, so they get their own package and install beside the
+        // release instead of over it (Android won't update an app with a different key). The class names
+        // stay com.chalaiden.app.*, so adb component names need the full form, e.g.
+        // com.chalaiden.app.debug/com.chalaiden.app.MainActivity.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true

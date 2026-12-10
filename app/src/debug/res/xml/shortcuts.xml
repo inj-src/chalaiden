@@ -1,0 +1,13 @@
+<!-- The debug build's copy of main/res/xml/shortcuts.xml: the same shortcut, aimed at the debug package. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan">
+        <intent
+            android:action="com.chalaiden.app.SCAN"
+            android:targetPackage="com.chalaiden.app.debug"
+            android:targetClass="com.chalaiden.app.MainActivity" />
+    </shortcut>
+</shortcuts>
