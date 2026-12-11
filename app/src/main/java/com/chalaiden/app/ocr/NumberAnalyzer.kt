@@ -133,8 +133,7 @@ data class LiveNumber(val number: String, val groups: List<Int>, val span: Numbe
 
 /**
  * Reads camera frames and reports what it sees through [onLive], so the screen can box the number.
- * A number held steadily in view (see [Steady]) is taken by itself; [capture] takes what is in view
- * now. Either way the number (or the frame, if there is none) goes to [onCaptured], once.
+ * A number held steadily in view (see [Steady]) is taken and goes to [onCaptured], once.
  *
  * Frames must arrive upright and as RGBA (see the scanner's ImageAnalysis setup). Each is read as a
  * still bitmap, the same path as gallery photos, so the corners OCR reports, the crop and the box
@@ -144,43 +143,31 @@ class NumberAnalyzer(
     private val onLive: (LiveNumber?) -> Unit,
     private val onCaptured: (NumberRead) -> Unit,
 ) : ImageAnalysis.Analyzer {
-    @Volatile private var wanted = false
     @Volatile private var done = false
 
-    private class Sighting(val frame: Bitmap, val number: String, val span: NumberSpan, val at: Long)
-
-    /** The last frame a number was read in. A press uses it if it is recent, so it isn't lost to one blurry frame. */
-    private var last: Sighting? = null
+    private class Sighting(val frame: Bitmap, val number: String, val span: NumberSpan)
 
     private val steady = Steady()
-
-    fun capture() { wanted = true }
 
     override fun analyze(image: ImageProxy) {
         if (done) return image.close()
         val frame = try { image.toBitmap().rotated(image.imageInfo.rotationDegrees) } finally { image.close() }
         val now = System.currentTimeMillis()
-        last?.takeIf { wanted && now - it.at < FRESH_MILLIS }?.let { return finish(read(it)) }
 
         val found = runCatching { Tasks.await(NumberFinder.recognizer.process(InputImage.fromBitmap(frame, 0))) }
             .getOrNull()?.let(NumberFinder::best)
-        val seen = found?.let { (number, span) -> Sighting(frame, number, span, now) }
-        if (seen != null) last = seen
-        // A number held in view long enough is taken as if pressed: the digits the frames agreed on,
+        val seen = found?.let { (number, span) -> Sighting(frame, number, span) }
+        // A number held in view long enough is taken: the digits and spacing the frames agreed on,
         // with this frame's strip for the user to check them against.
-        val agreed = steady.feed(seen?.number, now)
+        val taken = steady.feed(seen?.number, now, seen?.span?.groups)
         onLive(seen?.let { LiveNumber(it.number, it.span.groups ?: NumberLayout.fallback, it.span, frame.width, frame.height) })
-        if (agreed != null && seen != null) return finish(read(seen, agreed))
-        // Pressed with no number in view: hand over the photo so the user can type what they see.
-        if (wanted) finish(seen?.let(::read) ?: NumberRead(null, frame))
+        if (taken != null && seen != null) {
+            finish(NumberRead(taken.number, NumberFinder.crop(seen.frame, seen.span), taken.groups ?: seen.span.groups ?: NumberLayout.fallback))
+        }
     }
-
-    private fun read(s: Sighting, number: String = s.number) =
-        NumberRead(number, NumberFinder.crop(s.frame, s.span), s.span.groups ?: NumberLayout.fallback)
 
     private fun finish(read: NumberRead) {
         done = true
-        last = null
         onCaptured(read)
     }
 
@@ -188,7 +175,7 @@ class NumberAnalyzer(
         if (degrees == 0) this else Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(degrees.toFloat()) }, true)
 
     companion object {
-        /** A press counts a number seen this recently as still in view. */
+        /** A number seen this recently still counts as in view (a frame or two can miss it). */
         const val FRESH_MILLIS = 700L
     }
 }

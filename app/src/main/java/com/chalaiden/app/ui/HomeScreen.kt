@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.animation.core.animateFloat
@@ -189,8 +190,19 @@ fun HomeScreen(
                 // design slides off the screen rather than into the margin.
                 // Only the page on screen is laid out, so the pager is as tall as that design, not the tallest one
                 // (at a large text size the chat runs far longer than the big type). The height eases between them.
+                // A tap shows the next design too (the last wraps to the first), for those who don't think to swipe.
+                val scope = rememberCoroutineScope()
                 HorizontalPager(pager, Modifier.fillMaxWidth().animateContentSize(tween(250)), verticalAlignment = Alignment.Top) { page ->
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .clickable(interactionSource = null, indication = null, onClickLabel = "Show the next design") {
+                                if (pager.isScrollInProgress) return@clickable
+                                scope.launch {
+                                    pager.animateScrollToPage((page + 1) % HomeDesign.entries.size, animationSpec = tween(450, easing = FastOutSlowInEasing))
+                                }
+                            }
+                            .padding(horizontal = 20.dp),
+                    ) {
                         val active = pager.settledPage == page
                         when (HomeDesign.entries[page]) {
                             HomeDesign.Chat -> ChatDesign(active, provider)

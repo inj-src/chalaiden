@@ -34,7 +34,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,13 +42,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,8 +70,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -216,22 +215,30 @@ private fun Camera(onRead: (NumberRead) -> Unit, onTypeInstead: () -> Unit, onGa
         }
         Spacer(Modifier.weight(1f))
 
+        // No shutter: a number held in view is taken by itself (NumberAnalyzer), so the two ways that don't
+        // need the camera are all that's left here, named, since there's no shutter between them to explain them.
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CircleButton(AppIcons.Photo, "From photo", size = 56, onClick = onGallery)
-            // The ring turns to the accent once a number is in view: pressing now takes it, and holding
-            // still takes it by itself (NumberAnalyzer). No countdown is shown.
-            val ring by animateColorAsState(if (live != null) t.accent else Color.White, label = "shutter")
-            Box(
-                Modifier.size(76.dp).clip(CircleShape).border(4.dp, ring, CircleShape).padding(8.dp).clip(CircleShape)
-                    .background(Color.White).clickable(role = Role.Button) { analyzer.capture() }
-                    .semantics { contentDescription = if (live != null) "Use this number" else "Take photo" },
-            )
-            CircleButton(AppIcons.Dialpad, "Type it", size = 56, onClick = onTypeInstead)
+            PillButton(AppIcons.Photo, "From photo", Modifier.weight(1f), onClick = onGallery)
+            PillButton(AppIcons.Dialpad, "Type it", Modifier.weight(1f), onClick = onTypeInstead)
         }
+    }
+}
+
+/** A translucent pill with an icon and its name, on top of the camera preview. */
+@Composable
+private fun PillButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = Type.button, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
