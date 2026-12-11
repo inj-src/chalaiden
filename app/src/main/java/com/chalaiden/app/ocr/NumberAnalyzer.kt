@@ -157,15 +157,14 @@ class NumberAnalyzer(
         val found = runCatching { Tasks.await(NumberFinder.recognizer.process(InputImage.fromBitmap(frame, 0))) }
             .getOrNull()?.let(NumberFinder::best)
         val seen = found?.let { (number, span) -> Sighting(frame, number, span) }
-        // A number held in view long enough is taken: the digits the frames agreed on,
+        // A number held in view long enough is taken: the digits and spacing the frames agreed on,
         // with this frame's strip for the user to check them against.
-        val agreed = steady.feed(seen?.number, now)
+        val taken = steady.feed(seen?.number, now, seen?.span?.groups)
         onLive(seen?.let { LiveNumber(it.number, it.span.groups ?: NumberLayout.fallback, it.span, frame.width, frame.height) })
-        if (agreed != null && seen != null) finish(read(seen, agreed))
+        if (taken != null && seen != null) {
+            finish(NumberRead(taken.number, NumberFinder.crop(seen.frame, seen.span), taken.groups ?: seen.span.groups ?: NumberLayout.fallback))
+        }
     }
-
-    private fun read(s: Sighting, number: String = s.number) =
-        NumberRead(number, NumberFinder.crop(s.frame, s.span), s.span.groups ?: NumberLayout.fallback)
 
     private fun finish(read: NumberRead) {
         done = true
