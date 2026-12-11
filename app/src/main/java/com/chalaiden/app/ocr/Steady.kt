@@ -1,45 +1,40 @@
 package com.chalaiden.app.ocr
 
 /**
- * Decides when the number in view can be taken without a press: an 11-digit number has stayed in
- * view for [holdMillis]. Live OCR rarely reads the same 11 digits twice in a row (one frame takes a 6
- * for an 8, the next a 1 for a 7), so the reads are not required to match. Instead each position is
- * decided by vote over the last [holdMillis] of reads ([consensus]), and the vote is only trusted
- * when most reads are within a digit or two of it, so two different numbers alternating in view
- * (panning across a card) are never spliced into one.
+ * Decides when the number in view is taken: the last [count] reads of it agree. Live OCR rarely reads
+ * the same 11 digits twice in a row (one frame takes a 6 for an 8, the next a 1 for a 7), so the reads
+ * are not required to match. Instead each position is decided by vote ([consensus]), and the vote is
+ * only trusted when every read is within a digit or two of it, so two different numbers alternating in
+ * view (panning across a card) are never spliced into one, and after a pan all [count] reads are of
+ * the new number.
  *
- * A frame with no number at all is forgiven for [graceMillis], as OCR drops a number now and then
- * even when it is in view; longer than that and the wait starts over.
+ * It counts reads, not time, so a fast phone takes the number quickly and a slow one still gets there.
+ * A frame with no number at all is forgiven for [graceMillis], as OCR drops a number now and then even
+ * when it is in view; longer than that and the count starts over.
  */
-class Steady(private val holdMillis: Long = 2_000L, private val graceMillis: Long = NumberAnalyzer.FRESH_MILLIS) {
+class Steady(private val count: Int = READS, private val graceMillis: Long = NumberAnalyzer.FRESH_MILLIS) {
     private class Read(val number: String, val at: Long)
 
     private val reads = ArrayDeque<Read>()
-    private var since = 0L
 
     /** One frame's read at [now], [seen] null when it had no number. The number to take once one has held, else null. */
     fun feed(seen: String?, now: Long): String? {
         if (reads.isNotEmpty() && now - reads.last().at > graceMillis) reads.clear()
         if (seen == null) return null
-        if (reads.isEmpty()) since = now
         reads.addLast(Read(seen, now))
-        // Only the last [holdMillis] vote, so an early misread (or the number before a pan) ages out.
-        while (now - reads.first().at > holdMillis) reads.removeFirst()
-        if (now - since < holdMillis) return null
+        if (reads.size > count) reads.removeFirst()
+        if (reads.size < count) return null
         val window = reads.map { it.number }
         val agreed = consensus(window)
-        val close = window.count { differences(it, agreed) <= CLOSE_DIGITS }
-        // The oldest read must be this number too, so after a pan the new number holds a full [holdMillis].
-        val heldThroughout = differences(window.first(), agreed) <= CLOSE_DIGITS
-        return agreed.takeIf { heldThroughout && close >= window.size * AGREEMENT }
+        return agreed.takeIf { window.all { differences(it, agreed) <= CLOSE_DIGITS } }
     }
 
     companion object {
+        /** How many reads in a row must agree before the number is taken. */
+        const val READS = 3
+
         /** A read this many digits off the vote still counts as the same number, misread. */
         const val CLOSE_DIGITS = 2
-
-        /** The share of reads that must be close to the vote for it to be taken. */
-        const val AGREEMENT = 0.6
 
         /** Each position's most common digit; a tie goes to the latest read. [reads] are all 11 digits. */
         fun consensus(reads: List<String>): String = (0 until reads.last().length).map { i ->
