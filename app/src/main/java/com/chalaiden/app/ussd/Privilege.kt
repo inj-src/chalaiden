@@ -27,7 +27,7 @@ object Privilege {
                 .forEach { sh.exec("pm grant $pkg $it") }
             // The covering overlay is a normal "draw over other apps" window, granted here.
             sh.exec("appops set $pkg SYSTEM_ALERT_WINDOW allow")
-            UssdDriver.restoreKeyboard(context, sh)
+            UssdDriver.restorePhone(context, sh)
         }
         return true
     }

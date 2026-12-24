@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.chalaiden.app.helper.PhoneDialog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,7 +66,31 @@ class ChalaidenAccessibility : AccessibilityService() {
         }
     }
 
+    /**
+     * Closes the notification panel if it is open. Pulled down during a session it takes the USSD
+     * dialog's place on screen, so the driver can neither read nor answer the menu and the run fails.
+     * Only the windows' kind and size are looked at, never what the panel says.
+     */
+    fun closeShade(): Boolean {
+        val screen = resources.displayMetrics.heightPixels
+        val bounds = Rect()
+        val open = runCatching {
+            windows.any { w -> w.getBoundsInScreen(bounds); isShade(w.type, bounds.height(), screen) }
+        }.getOrDefault(false)
+        if (!open) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        }
+        // Android 11 and older have no such action, but still let an app send this.
+        @Suppress("DEPRECATION")
+        return runCatching { sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) }.isSuccess
+    }
+
     companion object {
+        /** A system window filling most of the screen: the open panel, not a bar or the USSD dialog. */
+        internal fun isShade(type: Int, height: Int, screenHeight: Int): Boolean =
+            type == AccessibilityWindowInfo.TYPE_SYSTEM && height > screenHeight * 0.8f
+
         /** The running service, or null while it is switched off. */
         @Volatile var instance: ChalaidenAccessibility? = null
             private set

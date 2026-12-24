@@ -640,7 +640,7 @@ class MainActivity : FragmentActivity() {
     private fun shareLink() {
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, "Chalaiden pays with bKash without opening the bKash app: https://play.google.com/store/apps/details?id=$packageName")
+            .putExtra(Intent.EXTRA_TEXT, "Chalaiden pays with bKash or Nagad without internet: https://play.google.com/store/apps/details?id=$packageName")
         runCatching { startActivity(Intent.createChooser(send, "Share Chalaiden")) }
     }
 

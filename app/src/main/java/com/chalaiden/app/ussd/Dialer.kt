@@ -241,6 +241,11 @@ class Prefs(context: Context) {
         get() = sp.getString("ime_to_restore", null)
         set(value) { sp.edit().putString("ime_to_restore", value).commit() }
 
+    /** A running session locked the notification panel, and it hasn't been unlocked yet. */
+    var shadeLocked: Boolean
+        get() = sp.getBoolean("shade_locked", false)
+        set(value) { sp.edit().putBoolean("shade_locked", value).commit() }
+
     /**
      * How the user chose to answer bKash, in Setup. Null until they choose: then root is used if it works,
      * else Shizuku. A chosen way is kept even when another one works, so each can be tried out.

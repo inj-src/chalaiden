@@ -36,6 +36,10 @@ The bundle is signed with the same key as the GitHub APK. That key was uploaded 
 
 Raise `versionCode` for every upload. Play refuses a code it has already seen.
 
+## Status
+
+Google rejected the first closed test (0.3.3) on 24 December 2026: a personal developer account can't publish an app that declares financial features; that takes an organization account. Internal testing still works. `PLAY_TRACK` stays unset until this is settled, so a release doesn't send the rejected changes back for review.
+
 ## Testing tracks
 
 The developer account is a personal one, so Google asks for a closed test with at least 12 testers opted in for 14 days in a row before it allows a production release.
