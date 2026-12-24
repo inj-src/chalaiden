@@ -1,14 +1,14 @@
 # Chalaiden
 
-Pay with bKash when you have no internet.
+Pay with bKash or Nagad when you have no internet.
 
 https://github.com/user-attachments/assets/1e6c5d4d-3d96-407e-bbc5-9df13e27b597
 
 ## What it does
 
-Chalaiden puts a clean screen in front of the bKash menu you dial with `*247#`. You can pay a shop (scan the bKash number on the shop's card or type it), send money, cash out, or check your balance, all with no mobile data.
+Chalaiden puts a clean screen in front of the menus you dial for bKash (`*247#`) and Nagad (`*167#`). You can pay a shop (scan the number on the shop's card or type it), send money, cash out, recharge a phone, or check your balance, all with no mobile data.
 
-It is not made by or connected to bKash, and it is not on the Play Store.
+It is not made by or connected to bKash or Nagad.
 
 ## How to install
 
@@ -20,28 +20,28 @@ No internet? A friend can send the app with **⋮ → Share Chalaiden** over Qui
 
 ## First-time setup
 
-Setup asks for phone access, your bKash SIM, and how Chalaiden should answer bKash:
+Setup asks for phone access, your bKash or Nagad SIM, and how Chalaiden should answer the menu:
 
 - **Automatic** *(best for most people)*: turns on one Accessibility setting; no root needed.
 - **Shizuku or Root** *(under Advanced options)*: other automatic options if you already use them.
 
 ## How a payment goes
 
-Scan or type the number, enter the amount, type your PIN, and **hold** to pay. Chalaiden checks bKash's summary before sending your PIN, then shows bKash's reply.
+Scan or type the number, enter the amount, type your PIN, and **hold** to pay. Chalaiden checks the summary bKash or Nagad sends before entering your PIN, then shows the reply.
 
 If you want to skip typing your PIN, turn on **One Tap** (**⋮ → One Tap**) to save it locked to your fingerprint.
 
 ## Safety and privacy
 
 - **No account.** Payments you make are listed in **History** on your phone only, never sent anywhere; clear them any time.
-- **Your PIN never leaves your phone except to bKash.** Normally you type it each time; with One Tap, it stays locked to your fingerprint.
+- **Your PIN never leaves your phone except to bKash or Nagad.** Normally you type it each time; with One Tap, it stays locked to your fingerprint.
 - **Works offline.** Card scanning stays on your phone. Internet is only used to check for updates.
 
 ## FAQ
 
-**Do I need internet?** No. `*247#` runs over your mobile signal with no mobile data.
+**Do I need internet?** No. `*247#` and `*167#` run over your mobile signal with no mobile data.
 
-**Is it from bKash?** No. Chalaiden is an independent, open-source app.
+**Is it from bKash or Nagad?** No. Chalaiden is an independent, open-source app.
 
 **What if bKash blocks Automatic?** Open **⋮ → Setup → Advanced options**, switch to **Shizuku** or **Root**, and turn Chalaiden off in Accessibility settings.
 
