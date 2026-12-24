@@ -1,8 +1,8 @@
 # main only changes through a merged pull request from staging (a ruleset blocks direct pushes),
 # so every push here is a release: build the APK and publish it as a GitHub release. The app's
 # Updates check reads the latest release: its tag is the version, its .apk asset is the download.
-# The Google Play bundle is built from the same commit and kept as a workflow artifact, for uploading
-# to the Play Console by hand (see docs/play-store.md).
+# The Google Play bundle is built from the same commit and sent to Google Play by the "play" job, to the
+# track named in the PLAY_TRACK repository variable (see docs/play-store.md).
 name: Release
 
 on:
@@ -28,6 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     # The signing key lives in this environment's secrets, which only main can deploy to.
     environment: release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,11 +80,50 @@ jobs:
           # The newest 30 at most: the first release would otherwise list the project's whole history.
           git log --no-merges --format='- %s' ${last:+$last..}HEAD | head -n 30 > notes.md
           gh release create "v$VERSION" "$apk" --title "Chalaiden $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+          # Play's "What's new" takes 500 characters: whole lines only.
+          mkdir -p whatsnew
+          awk '{ n += length($0) + 1; if (n > 490) exit; print }' notes.md > whatsnew/whatsnew-en-US
 
       # Not attached to the release: the app's update check would offer it, and a phone can't install a bundle.
       - name: Keep the Play bundle
         uses: actions/upload-artifact@v4
         with:
           name: chalaiden-${{ steps.version.outputs.version }}-play
-          path: app/build/outputs/bundle/playRelease/app-play-release.aab
+          path: |
+            app/build/outputs/bundle/playRelease/app-play-release.aab
+            whatsnew/
           if-no-files-found: error
+
+  # A job of its own: if Google Play turns the upload down, the GitHub release is already out and
+  # "Re-run failed jobs" sends the same bundle again. Without PLAY_TRACK it's skipped.
+  play:
+    needs: release
+    if: vars.PLAY_TRACK != ''
+    runs-on: ubuntu-latest
+    # Google only accepts this repository's "release" environment on main (the condition on the
+    # "chalaiden" provider in the Google Cloud project), so there is no Google key to store.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: chalaiden-${{ needs.release.outputs.version }}-play
+
+      # Third-party actions that can publish the app are pinned to a commit.
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/756782925872/locations/global/workloadIdentityPools/github/providers/chalaiden
+          service_account: play-publisher@chalaiden.iam.gserviceaccount.com
+
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJson: ${{ steps.google.outputs.credentials_file_path }}
+          packageName: com.chalaiden.app
+          releaseFiles: app/build/outputs/bundle/playRelease/app-play-release.aab
+          whatsNewDirectory: whatsnew
+          tracks: ${{ vars.PLAY_TRACK }}
+          # "draft" until Google has approved the app once: Play takes only drafts for an app it hasn't reviewed.
+          status: ${{ vars.PLAY_STATUS || 'completed' }}
