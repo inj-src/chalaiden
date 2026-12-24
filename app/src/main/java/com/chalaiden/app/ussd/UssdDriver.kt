@@ -87,10 +87,11 @@ object UssdDriver {
         shell = null
     }
 
-    /** Puts back keyboards a killed session left disabled. Safe to call any time no session runs. */
-    fun restoreKeyboard(context: Context, sh: RootShell) {
+    /** Puts back what a killed session left off: the notification panel and the keyboards. Safe to call any time no session runs. */
+    fun restorePhone(context: Context, sh: RootShell) {
         if (UssdSession.isActive) return
         val prefs = Prefs(context.applicationContext)
+        if (prefs.shadeLocked) unlockShade(sh, prefs)
         val saved = prefs.imeToRestore ?: return
         // Only forget them once they are really back; otherwise the next launch retries.
         if (runCatching { keyboardsOn(sh, saved) }.isSuccess) prefs.imeToRestore = null
@@ -115,6 +116,20 @@ object UssdDriver {
         sh.exec(cmds.joinToString("; "))
     }
 
+    /**
+     * The notification panel can't be pulled down while Chalaiden answers the menu: open, it takes the
+     * USSD dialog's place on screen and the run fails. Android forgets the lock on a restart.
+     */
+    private fun lockShade(sh: RootShell, prefs: Prefs) {
+        prefs.shadeLocked = true // first, so a killed session can still unlock it
+        sh.exec("cmd statusbar collapse >/dev/null 2>&1; cmd statusbar send-disable-flag statusbar-expansion >/dev/null 2>&1")
+    }
+
+    private fun unlockShade(sh: RootShell, prefs: Prefs) {
+        // Only forget it once it is really unlocked; otherwise the next launch retries.
+        if (runCatching { sh.exec("cmd statusbar send-disable-flag none >/dev/null 2>&1") }.isSuccess) prefs.shadeLocked = false
+    }
+
     private suspend fun CoroutineScope.drive(gen: Int, prefs: Prefs, apk: String, backend: Backend, dial: suspend () -> Unit) {
         // The Accessibility method has no shell: its service reads the dialog and keeps the keyboard down.
         val service = if (backend == Backend.Accessibility) {
@@ -127,7 +142,8 @@ object UssdDriver {
         // Saved before switching off, so a killed session can still put the keyboards back.
         var keyboards = sh?.let { prefs.imeToRestore ?: keyboardsOff(it) }
         var keyboardHidden = false
-        fun keyboardsBack() {
+        fun phoneBack() {
+            if (sh != null && prefs.shadeLocked) unlockShade(sh, prefs)
             if (keyboardHidden) {
                 keyboardHidden = false
                 service?.hideKeyboard(false)
@@ -143,6 +159,7 @@ object UssdDriver {
                 prefs.imeToRestore = saved
                 sh.exec(saved.lines().joinToString("; ") { "ime disable '$it' >/dev/null 2>&1" })
             }
+            sh?.let { lockShade(it, prefs) }
             service?.let { it.hideKeyboard(true); keyboardHidden = true }
             var ui: UssdScreen = when {
                 service != null -> AccessibilityScreen(service)
@@ -163,12 +180,13 @@ object UssdDriver {
             // Keep watching through the tail too, so a trailing "Do you want to continue?" is closed.
             while (isActive && current() && UssdSession.wantsDialogs) {
                 val now = System.currentTimeMillis()
+                if (service != null && UssdSession.isActive && service.closeShade()) trace("closed the notification panel")
                 val look = ui.look()
                 if (!current()) break
                 _dialogUp.value = look != null
-                // The user's keyboard comes back as soon as the session is over, not after the tail.
+                // The user's keyboard and notification panel come back as soon as the session is over, not after the tail.
                 if (look == null && !UssdSession.isActive && now - lastSeenAt > QUIET_MILLIS) {
-                    if (keyboards != null || keyboardHidden) keyboardsBack()
+                    if (keyboards != null || keyboardHidden || (sh != null && prefs.shadeLocked)) phoneBack()
                     // Done and nothing on screen: drop the helper's UI connection now rather than after
                     // the tail, in case the bKash app is opened next. A late prompt is rare, and the
                     // dump fallback (a cheap focus check until one appears) still closes it.
@@ -202,7 +220,7 @@ object UssdDriver {
             if (current()) {
                 _dialogUp.value = false
                 if (screen === opened) screen = null
-                keyboardsBack()
+                phoneBack()
             }
             opened?.close()
         }

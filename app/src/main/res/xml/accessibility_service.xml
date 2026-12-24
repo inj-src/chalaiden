@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Chalaiden's accessibility service (the Accessibility method). It only listens to the phone app, which
-  hosts the USSD dialog, and reads windows only to find that dialog. Not an accessibility tool, and it
+  hosts the USSD dialog, and reads windows only to find that dialog and to close the
+  notification panel if it covers it. Not an accessibility tool, and it
   doesn't claim to be one.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
